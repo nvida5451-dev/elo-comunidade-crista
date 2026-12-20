@@ -16,6 +16,8 @@ const bibleRouter = require("./routes/bible");
 const socialRouter = require("./routes/social");
 const callsRouter = require("./routes/calls");
 const apoioRouter = require("./routes/apoio");
+const reelsRouter = require("./routes/reels");
+const photosRouter = require("./routes/photos");
 const { requireAuthPage, requireAdminPage, sameOriginOnly } = require("./middleware/auth");
 
 const app = express();
@@ -80,6 +82,13 @@ app.get("/.well-known/assetlinks.json", (_req, res) => {
   res.type("application/json").status(200).send(JSON.stringify(ASSETLINKS));
 });
 
+// Download do aplicativo Android (APK assinado, dentro do projeto).
+app.get("/downloads/elo-app.apk", (_req, res) => {
+  res.set("Content-Type", "application/vnd.android.package-archive");
+  res.set("Content-Disposition", 'attachment; filename="elo-app.apk"');
+  res.sendFile(path.join(__dirname, "..", "public", "downloads", "elo-app.apk"));
+});
+
 // A foto de perfil chega como data URL (até ~400 KB): limite maior só nessa rota.
 app.use("/api/me/avatar", express.json({ limit: "600kb" }));
 app.use(express.json({ limit: "100kb" }));
@@ -116,6 +125,8 @@ app.use("/api", bibleRouter);
 app.use("/api", socialRouter);
 app.use("/api", callsRouter);
 app.use("/api", apoioRouter);
+app.use("/api", reelsRouter);
+app.use("/api", photosRouter);
 
 // Página só para quem está logado (fica fora de /public de propósito).
 app.get("/comunidade", requireAuthPage, (_req, res) => {
@@ -150,6 +161,9 @@ app.use((req, res) => {
 });
 
 app.use((error, _req, res, _next) => {
+  if (error && error.type === "entity.too.large") {
+    return res.status(413).json({ error: "Arquivo grande demais. O limite é 20 MB por vídeo e 5 MB por foto." });
+  }
   console.error("Erro não tratado na requisição:", error);
   res.status(500).json({ error: "Ocorreu um erro interno." });
 });

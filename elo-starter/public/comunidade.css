@@ -193,3 +193,33 @@ dialog.modal::backdrop{background:#0b1a2b99}
 .app-footer a:hover{border-color:var(--gold)}
 .app-footer p{font-size:12.5px;color:var(--muted);margin:10px 0 0}
 @media (min-width:860px){.app-footer{padding-bottom:40px}}
+
+/* Reels, QR Pix e download do aplicativo (v0.4.9) */
+.tabs{grid-template-columns:repeat(8,1fr)}
+@media (min-width:860px){.tabs{grid-template-columns:repeat(8,1fr)}}
+.pix-qr{display:block;width:240px;height:240px;max-width:100%;border-radius:12px;border:1px solid var(--line);background:#fff}
+.copied-msg{color:#1f7a3d;font-weight:700;margin:10px 0 0}
+.reel-chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.chip{border:1.5px solid #d5dce6;background:#fff;color:var(--navy);border-radius:99px;padding:8px 14px;font:600 13px "DM Sans",sans-serif;cursor:pointer}
+.chip.active{background:var(--navy);color:#fff;border-color:var(--navy)}
+.reels-feed{display:flex;flex-direction:column;gap:16px;max-height:calc(100dvh - 210px);overflow-y:auto;scroll-snap-type:y mandatory;border-radius:18px}
+.reel-card{position:relative;flex:none;height:calc(100dvh - 230px);min-height:420px;scroll-snap-align:start;background:#000;border-radius:18px;overflow:hidden}
+.reel-video{width:100%;height:100%;object-fit:cover;display:block;background:#000}
+.reel-overlay{position:absolute;left:0;right:0;bottom:0;padding:44px 16px 16px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.75))}
+.reel-author{display:flex;align-items:center;gap:9px;font-weight:700}
+.reel-author a{color:#fff}
+.reel-cat{font-size:12px;font-weight:600;background:rgba(255,255,255,.18);border-radius:99px;padding:3px 10px}
+.reel-caption{margin:10px 0 0;line-height:1.5}
+.reel-actions{display:flex;gap:9px;margin-top:13px;flex-wrap:wrap}
+.reel-act{border:0;border-radius:99px;padding:9px 15px;font:700 13.5px "DM Sans",sans-serif;background:rgba(255,255,255,.92);color:#142a43;cursor:pointer}
+.reel-preview{width:100%;max-height:420px;border-radius:14px;background:#000}
+.reel-queue-item{border-top:1px solid var(--line);padding:16px 0}
+.flag-check{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--navy);white-space:nowrap}
+.flag-check input{width:19px;height:19px;accent-color:#142a43}
+
+/* Fotos e moderação unificada (v0.4.9) */
+.photo-post{padding:14px}
+.photo-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.photo-head .who{font-weight:700;color:var(--navy);text-decoration:none}
+.photo-img{display:block;width:100%;max-height:640px;object-fit:cover;border-radius:14px;background:#eef2f7}
+.photo-caption{margin:12px 2px 0;line-height:1.55;overflow-wrap:anywhere}

@@ -869,9 +869,15 @@
         h("h2", { style: "margin:0 0 10px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Como contribuir"));
       if (d.pix_chave) {
         var keyEl = h("code", { class: "pix-key" }, d.pix_chave);
-        var copyBtn = h("button", { class: "btn", type: "button" }, "Copiar chave Pix");
+        var copyBtn = h("button", { class: "btn", type: "button" }, "Copiar chave");
+        var copiedMsg = h("p", { class: "copied-msg", hidden: true }, "Chave copiada! 💛");
         copyBtn.addEventListener("click", function () {
-          function done() { toast("Chave Pix copiada! 💛"); }
+          function done() {
+            copiedMsg.hidden = false;
+            copyBtn.textContent = "Chave copiada! ✓";
+            toast("Chave copiada! 💛");
+            setTimeout(function () { copyBtn.textContent = "Copiar chave"; }, 3000);
+          }
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(d.pix_chave).then(done).catch(function () {
               toast("Não consegui copiar. Toque e segure na chave para copiar.");
@@ -889,7 +895,14 @@
           h("p", { class: "muted", style: "margin:0 0 8px" },
             "Copie a chave Pix oficial do ELO e contribua pelo aplicativo do seu banco, com o valor que couber para você:"),
           keyEl,
-          h("div", { class: "profile-actions" }, copyBtn));
+          h("div", { class: "profile-actions" }, copyBtn),
+          copiedMsg);
+        if (d.pix_qr) {
+          card.append(
+            h("p", { class: "muted", style: "margin:16px 0 8px" },
+              "Ou escaneie o QR Code Pix no aplicativo do seu banco, escolha o valor e confira o recebedor antes de confirmar:"),
+            h("img", { class: "pix-qr", src: d.pix_qr, alt: "QR Code Pix do ELO", width: "240", height: "240" }));
+        }
       }
       if (d.link) {
         card.append(h("div", { class: "profile-actions" },
@@ -905,6 +918,623 @@
       actionBox.append(h("p", { class: "error-text" }, e.message));
     });
   }
+
+// ---------- Reels ----------
+
+  var REEL_CATEGORIES = {
+    divulgacao: "📣 Divulgação",
+    comercial: "🛍️ Comercial",
+    cristao: "✝️ Conteúdo Cristão"
+  };
+  var REEL_STATUS = { pending: "⏳ Pendente de aprovação", approved: "✅ Aprovado", rejected: "❌ Rejeitado" };
+
+  function reelReportDialog(reel, onDone) {
+    modal("Denunciar vídeo", function (close) {
+      var sel = h("select", { id: "reel-rep-reason" },
+        Object.keys(REASONS).map(function (k) { return h("option", { value: k }, REASONS[k]); }));
+      var det = h("textarea", { id: "reel-rep-det", rows: "3", maxlength: "500", placeholder: "Quer contar mais? (opcional)" });
+      var err = h("p", { class: "error-text", hidden: true });
+      var send = h("button", { class: "btn", type: "button" }, "Enviar denúncia");
+      send.addEventListener("click", function () {
+        send.disabled = true;
+        api("/reels/" + reel.id + "/report", { method: "POST", body: { reason: sel.value, details: det.value } })
+          .then(function (d) {
+            close();
+            toast(d.removed
+              ? "Denúncia enviada. O vídeo saiu do feed e foi para a moderação."
+              : "Denúncia enviada. Obrigado por avisar a moderação.");
+            if (onDone && d.removed) onDone();
+          })
+          .catch(function (e) { err.textContent = e.message; err.hidden = false; send.disabled = false; });
+      });
+      return h("div", {},
+        h("label", { for: "reel-rep-reason" }, "Motivo"), sel,
+        h("label", { for: "reel-rep-det" }, "Detalhes"), det, err,
+        h("div", { class: "modal-actions" },
+          h("button", { class: "btn ghost", type: "button", onclick: close }, "Cancelar"), send));
+    });
+  }
+
+  function renderReels() {
+    view.append(h("h1", { class: "view-title" }, "🎬 Reels"));
+    var filter = "";
+    var chips = h("div", { class: "reel-chips" });
+    var feed = h("div", { class: "reels-feed" });
+    var extra = h("div", {});
+    view.append(chips, feed, extra);
+
+    function drawChips() {
+      chips.replaceChildren();
+      [["", "Todos"]].concat(Object.keys(REEL_CATEGORIES).map(function (k) {
+        return [k, REEL_CATEGORIES[k]];
+      })).forEach(function (pair) {
+        chips.append(h("button", {
+          class: "chip" + (filter === pair[0] ? " active" : ""), type: "button",
+          onclick: function () { filter = pair[0]; drawChips(); load(); }
+        }, pair[1]));
+      });
+    }
+
+    function reelCard(r) {
+      var video = h("video", {
+        class: "reel-video", src: "/api/reels/" + r.id + "/video",
+        loop: true, muted: true, playsinline: true, preload: "metadata"
+      });
+      video.muted = true;
+      var likeBtn = h("button", { class: "reel-act", type: "button" },
+        (r.liked ? "❤️ " : "🤍 ") + r.likes);
+      likeBtn.addEventListener("click", function () {
+        api("/reels/" + r.id + "/like", { method: "POST", body: {} }).then(function (d) {
+          r.liked = d.liked; r.likes = d.likes;
+          likeBtn.textContent = (d.liked ? "❤️ " : "🤍 ") + d.likes;
+        }).catch(function (e) { toast(e.message); });
+      });
+      var card = h("section", { class: "reel-card" }, video,
+        h("div", { class: "reel-overlay" },
+          h("div", { class: "reel-author" }, avatar(r.author_name, r.author_username, "avatar-sm", r.author_has_avatar),
+            h("a", { href: "#/u/" + r.author_username }, r.author_name + (r.author_is_verified ? " ✔️" : "")),
+            h("span", { class: "reel-cat" }, REEL_CATEGORIES[r.category] || r.category)),
+          r.caption ? h("p", { class: "reel-caption" }, r.caption) : null,
+          h("div", { class: "reel-actions" }, likeBtn,
+            h("button", { class: "reel-act", type: "button", onclick: function () {
+              video.muted = !video.muted;
+              toast(video.muted ? "Som desligado" : "Som ligado 🔊");
+            } }, "🔊 Som"),
+            r.mine ? null : h("button", { class: "reel-act", type: "button", onclick: function () {
+              reelReportDialog(r, function () { card.remove(); });
+            } }, "Denunciar"))));
+      video.addEventListener("click", function () {
+        if (video.paused) video.play().catch(function () {});
+        else video.pause();
+      });
+      return { el: card, video: video };
+    }
+
+    function load() {
+      feed.replaceChildren(h("p", { class: "empty" }, "Carregando vídeos…"));
+      return api("/reels" + (filter ? "?category=" + filter : "")).then(function (d) {
+        feed.replaceChildren();
+        if (!d.reels.length) {
+          feed.append(h("p", { class: "empty" },
+            "Nenhum Reel por aqui ainda. Os vídeos aprovados pela moderação aparecem nesta tela. 🙏"));
+        }
+        var cards = d.reels.map(reelCard);
+        cards.forEach(function (c) { feed.append(c.el); });
+        if ("IntersectionObserver" in window) {
+          var io = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+              var v = entry.target.querySelector("video");
+              if (!v) return;
+              if (entry.isIntersecting && entry.intersectionRatio > 0.6) {
+                v.play().catch(function () {});
+              } else {
+                v.pause();
+              }
+            });
+          }, { root: feed, threshold: [0.6] });
+          cards.forEach(function (c) { io.observe(c.el); });
+        }
+        drawExtra(d);
+      });
+    }
+
+    function drawExtra(d) {
+      extra.replaceChildren();
+      if (d.posting_blocked) extra.append(h("section", { class: "card" },
+        h("p", { class: "muted", style: "margin:0" },
+          "🚫 Sua conta está bloqueada de postar fotos e vídeos pela moderação. ",
+          "Você continua podendo assistir e comentar.")));
+      else if (d.can_post) extra.append(uploadCard(d.trust));
+      else extra.append(h("section", { class: "card" },
+        h("p", { class: "muted", style: "margin:0" },
+          "Por enquanto, só contas comerciais ou verificadas postam Reels. ",
+          "Se você tem um ministério, igreja ou negócio e quer divulgar, fale com a moderação do ELO.")));
+      var mineBox = h("div", {});
+      extra.append(mineBox);
+      api("/reels/mine").then(function (m) {
+        if (!m.reels.length && !m.trust) return;
+        mineBox.append(h("h2", { class: "view-title", style: "font-size:20px" }, "Meus vídeos"));
+        if (m.trust) {
+          mineBox.append(h("p", { class: "muted", style: "margin:0 0 12px" },
+            m.trust.trusted
+              ? "✅ Conta confiável: foto e vídeo publicam direto."
+              : "⏳ Faltam " + m.trust.missing + " post(s) aprovado(s) (foto ou vídeo) para sua conta publicar direto."));
+        }
+        m.reels.forEach(function (r) {
+          mineBox.append(h("section", { class: "card" },
+            h("video", { class: "reel-preview", src: "/api/reels/" + r.id + "/video", controls: true, preload: "metadata" }),
+            h("p", { style: "margin:8px 0 0" },
+              h("b", {}, REEL_CATEGORIES[r.category] || r.category), " · ",
+              r.status === "pending" && r.pending_reason === "reports"
+                ? "⚠️ Em revisão por denúncias"
+                : (REEL_STATUS[r.status] || r.status),
+              r.report_count ? " · " + r.report_count + " denúncia(s)" : ""),
+            r.caption ? h("p", { class: "muted", style: "margin:4px 0 0" }, r.caption) : null));
+        });
+      }).catch(function () {});
+      if (d.is_admin) extra.append(moderationCard());
+    }
+
+    function uploadCard(trust) {
+      var file = h("input", { type: "file", accept: "video/mp4,video/webm", "aria-label": "Arquivo do vídeo" });
+      var cat = h("select", { "aria-label": "Categoria" },
+        Object.keys(REEL_CATEGORIES).map(function (k) { return h("option", { value: k }, REEL_CATEGORIES[k]); }));
+      var caption = h("input", { type: "text", maxlength: "280", placeholder: "Legenda (opcional)", "aria-label": "Legenda" });
+      var err = h("p", { class: "error-text", hidden: true });
+      var send = h("button", { class: "btn", type: "button" },
+        trust && trust.trusted ? "Publicar vídeo" : "Enviar para aprovação");
+      send.addEventListener("click", function () {
+        var f = file.files && file.files[0];
+        err.hidden = true;
+        if (!f) { err.textContent = "Escolha o arquivo do vídeo."; err.hidden = false; return; }
+        if (!/^video\/(mp4|webm)$/.test(f.type)) {
+          err.textContent = "Envie um vídeo MP4 ou WebM."; err.hidden = false; return;
+        }
+        if (f.size > 20 * 1024 * 1024) {
+          err.textContent = "Vídeo grande demais (máximo 20 MB)."; err.hidden = false; return;
+        }
+        var probe = document.createElement("video");
+        probe.preload = "metadata";
+        var url = URL.createObjectURL(f);
+        probe.onloadedmetadata = function () {
+          URL.revokeObjectURL(url);
+          if (probe.duration > 61) {
+            err.textContent = "O vídeo precisa ter no máximo 60 segundos (este tem " +
+              Math.round(probe.duration) + "s).";
+            err.hidden = false; return;
+          }
+          send.disabled = true; send.textContent = "Enviando…";
+          var qs = "?category=" + encodeURIComponent(cat.value) +
+            "&caption=" + encodeURIComponent(caption.value.trim()) +
+            "&duration=" + Math.round(probe.duration || 0);
+          fetch("/api/reels" + qs, {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": f.type }, body: f
+          }).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (body) {
+              if (!r.ok) throw new Error(body.error || "Não foi possível enviar o vídeo.");
+              toast(body.reel && body.reel.status === "approved"
+                ? "Vídeo publicado! 🎬"
+                : "Vídeo enviado! Ele aparece para todos depois da aprovação. 🙏");
+              route();
+            });
+          }).catch(function (e) {
+            err.textContent = e.message; err.hidden = false;
+            send.disabled = false;
+            send.textContent = trust && trust.trusted ? "Publicar vídeo" : "Enviar para aprovação";
+          });
+        };
+        probe.onerror = function () {
+          URL.revokeObjectURL(url);
+          err.textContent = "Não consegui ler esse vídeo. Tente outro arquivo.";
+          err.hidden = false;
+        };
+        probe.src = url;
+      });
+      return h("section", { class: "card panel-form" },
+        h("h2", { style: "margin:0 0 10px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Postar um Reel"),
+        h("p", { class: "muted", style: "margin:0 0 12px" },
+          "Vídeo de até 60 segundos e 20 MB (MP4 ou WebM). " +
+          (trust && trust.trusted
+            ? "Sua conta é confiável: o vídeo publica direto. ✅"
+            : "Os 3 primeiros posts (foto ou vídeo) passam pela aprovação da moderação; depois de 3 aprovados, sua conta publica direto." +
+              (trust ? " Faltam " + trust.missing + " aprovação(ões)." : ""))),
+        h("div", { class: "field" }, h("label", {}, "Vídeo"), file),
+        h("div", { class: "field" }, h("label", {}, "Categoria"), cat),
+        h("div", { class: "field" }, h("label", {}, "Legenda"), caption),
+        err, send);
+    }
+
+    drawChips();
+    return load();
+  }
+
+  // ---------- Moderação unificada (foto + vídeo) ----------
+
+  function moderationCard() {
+    var box = h("section", { class: "card panel-form" },
+      h("h2", { style: "margin:0 0 10px;font:700 17px Manrope,sans-serif;color:#142a43" },
+        "🛡️ Moderação — foto e vídeo na mesma fila"));
+    var queue = h("div", {});
+    box.append(queue);
+
+    function itemCard(it) {
+      var isPhoto = it.type === "photo";
+      var preview = isPhoto
+        ? h("img", { class: "photo-img", src: "/api/photos/" + it.id + "/image", alt: "Foto aguardando moderação" })
+        : h("video", { class: "reel-preview", src: "/api/reels/" + it.id + "/video", controls: true, preload: "metadata" });
+      var reason = it.pending_reason === "reports"
+        ? "⚠️ Denunciado (" + it.report_count + " denúncia(s)) — reprovar ou excluir tira a confiança da conta"
+        : "🌱 Um dos 3 primeiros (" + it.author_approvals + "/3 aprovados)";
+      var card = h("div", { class: "reel-queue-item" }, preview,
+        h("p", { style: "margin:8px 0 0" },
+          h("b", {}, (isPhoto ? "📷 Foto" : "🎬 Vídeo") + " de " + it.author_name),
+          " (@" + it.author_username + ")" +
+          (!isPhoto && it.category ? " · " + (REEL_CATEGORIES[it.category] || it.category) : "") +
+          " · " + reason +
+          (it.author_trusted ? " · ✅ conta confiável" : " · conta ainda não confiável") +
+          (it.author_posting_blocked ? " · 🚫 bloqueada de postar" : "")),
+        it.caption ? h("p", { class: "muted", style: "margin:4px 0 0" }, it.caption) : null);
+      var actions = h("div", { class: "profile-actions" });
+      function review(action, label, confirmMsg) {
+        if (confirmMsg && !window.confirm(confirmMsg)) return;
+        api("/admin/moderation/" + it.type + "/" + it.id + "/review",
+          { method: "POST", body: { action: action } })
+          .then(function () {
+            toast(action === "approve" ? "Aprovado e de volta ao feed! 🙏"
+              : action === "delete" ? "Excluído definitivamente." : "Reprovado.");
+            card.remove();
+            if (!queue.children.length) loadQueue();
+          }).catch(function (e) { toast(e.message); });
+      }
+      actions.append(
+        h("button", { class: "btn", type: "button", onclick: function () { review("approve"); } },
+          "✅ Aprovar / devolver pro feed"),
+        h("button", { class: "btn danger", type: "button", onclick: function () {
+          review("delete", null, "Excluir definitivamente? O post e o arquivo somem de vez e não dá para desfazer.");
+        } }, "🗑️ Excluir definitivo"));
+      if (it.pending_reason === "reports") {
+        actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () { review("reject"); } },
+          "❌ Reprovar (tira a confiança)"));
+      } else {
+        actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () { review("reject"); } },
+          "❌ Reprovar"));
+      }
+      var blockBtn = h("button", { class: "btn ghost", type: "button" },
+        it.author_posting_blocked ? "🔓 Desbloquear conta de postar" : "🚫 Bloquear conta de postar");
+      blockBtn.addEventListener("click", function () {
+        var blocked = !it.author_posting_blocked;
+        if (blocked && !window.confirm("Bloquear @" + it.author_username +
+          " de postar foto e vídeo? A conta continua assistindo e comentando, e os posts existentes não somem.")) return;
+        api("/admin/users/" + it.author_id + "/posting-block",
+          { method: "POST", body: { blocked: blocked } })
+          .then(function (d) {
+            it.author_posting_blocked = d.user.posting_blocked;
+            blockBtn.textContent = it.author_posting_blocked
+              ? "🔓 Desbloquear conta de postar" : "🚫 Bloquear conta de postar";
+            toast(it.author_posting_blocked
+              ? "Conta bloqueada de postar foto e vídeo."
+              : "Conta liberada para postar de novo.");
+          }).catch(function (e) { toast(e.message); });
+      });
+      actions.append(blockBtn);
+      card.append(actions);
+      return card;
+    }
+
+    function loadQueue() {
+      api("/admin/moderation/queue").then(function (d) {
+        queue.replaceChildren();
+        if (!d.items.length) {
+          queue.append(h("p", { class: "muted" }, "Nenhum post aguardando aprovação. Tudo em paz. 🙏"));
+          return;
+        }
+        d.items.forEach(function (it) { queue.append(itemCard(it)); });
+      }).catch(function (e) { queue.replaceChildren(h("p", { class: "error-text" }, e.message)); });
+    }
+    loadQueue();
+
+    // Contas comerciais/verificadas (Reels) e bloqueio de postagem
+    var search = h("input", { class: "searchbox", type: "search", placeholder: "Buscar pessoa…", "aria-label": "Buscar pessoa" });
+    var results = h("div", {});
+    function loadUsers() {
+      api("/admin/users/search?q=" + encodeURIComponent(search.value.trim())).then(function (d) {
+        results.replaceChildren();
+        d.users.forEach(function (u) {
+          var com = h("input", { type: "checkbox" }); com.checked = !!u.is_commercial;
+          var ver = h("input", { type: "checkbox" }); ver.checked = !!u.is_verified;
+          var blk = h("input", { type: "checkbox" }); blk.checked = !!u.posting_blocked;
+          function save() {
+            api("/admin/users/" + u.id + "/flags", {
+              method: "POST",
+              body: { is_commercial: com.checked, is_verified: ver.checked, posting_blocked: blk.checked }
+            }).then(function () { toast("Conta de @" + u.username + " atualizada."); })
+              .catch(function (e) { toast(e.message); });
+          }
+          com.addEventListener("change", save);
+          ver.addEventListener("change", save);
+          blk.addEventListener("change", save);
+          results.append(h("div", { class: "card person" },
+            avatar(u.name, u.username, null, u.has_avatar),
+            h("div", { class: "person-info" }, h("span", {}, u.name),
+              h("span", {}, "@" + u.username +
+                (u.reels_trusted ? " · ✅ confiável" : " · " + Math.min(3, u.reels_approval_count || 0) + "/3 aprovados") +
+                (u.posting_blocked ? " · 🚫 bloqueada de postar" : ""))),
+            h("label", { class: "flag-check" }, com, " Comercial"),
+            h("label", { class: "flag-check" }, ver, " Verificada"),
+            h("label", { class: "flag-check" }, blk, " Bloquear de postar")));
+        });
+      }).catch(function () {});
+    }
+    var timer;
+    search.addEventListener("input", function () {
+      clearTimeout(timer); timer = setTimeout(loadUsers, 300);
+    });
+    box.append(
+      h("h3", { style: "margin:20px 0 8px;font:700 15px Manrope,sans-serif;color:#142a43" },
+        "Contas: comercial, verificada e bloqueio de postagem"),
+      h("p", { class: "muted", style: "margin:0 0 10px" },
+        "Comercial/verificada pode postar Reels. Bloquear de postar impede foto e vídeo novos, sem apagar o que já existe."),
+      search, results);
+    loadUsers();
+    return box;
+  }
+
+  // ---------- Fotos ----------
+
+  var PHOTO_STATUS = { pending: "⏳ Pendente de aprovação", approved: "✅ Aprovada", rejected: "❌ Rejeitada" };
+
+  function photoReportDialog(photo, onDone) {
+    modal("Denunciar foto", function (close) {
+      var sel = h("select", { id: "photo-rep-reason" },
+        Object.keys(REASONS).map(function (k) { return h("option", { value: k }, REASONS[k]); }));
+      var det = h("textarea", { id: "photo-rep-det", rows: "3", maxlength: "500", placeholder: "Quer contar mais? (opcional)" });
+      var err = h("p", { class: "error-text", hidden: true });
+      var send = h("button", { class: "btn", type: "button" }, "Enviar denúncia");
+      send.addEventListener("click", function () {
+        send.disabled = true;
+        api("/photos/" + photo.id + "/report", { method: "POST", body: { reason: sel.value, details: det.value } })
+          .then(function (d) {
+            close();
+            toast(d.removed
+              ? "Denúncia enviada. A foto saiu do feed e foi para a moderação."
+              : "Denúncia enviada. Obrigado por avisar a moderação.");
+            if (onDone && d.removed) onDone();
+          })
+          .catch(function (e) { err.textContent = e.message; err.hidden = false; send.disabled = false; });
+      });
+      return h("div", {},
+        h("label", { for: "photo-rep-reason" }, "Motivo"), sel,
+        h("label", { for: "photo-rep-det" }, "Detalhes"), det, err,
+        h("div", { class: "modal-actions" },
+          h("button", { class: "btn ghost", type: "button", onclick: close }, "Cancelar"), send));
+    });
+  }
+
+  function photoCommentsBox(photo, countEl) {
+    var list = h("div", {});
+    var box = h("div", { class: "comments" }, list);
+    var input = h("input", { type: "text", maxlength: "2000", placeholder: "Escreva um comentário…", "aria-label": "Comentário" });
+    var send = h("button", { class: "btn", type: "button" }, "Enviar");
+    var count = photo.comments;
+    function item(c) {
+      var el = h("div", { class: "comment" });
+      var tools = h("div", { class: "comment-tools" }, h("span", {}, timeAgo(c.created_at)));
+      if (c.can_delete) {
+        tools.append(h("button", { type: "button", onclick: function () {
+          if (!window.confirm("Apagar este comentário?")) return;
+          api("/photos/comments/" + c.id, { method: "DELETE" }).then(function () {
+            el.remove(); count--; countEl.textContent = count;
+          }).catch(function (e) { toast(e.message); });
+        } }, "Apagar"));
+      }
+      tools.append(h("button", { type: "button", onclick: function () {
+        modal("Denunciar comentário", function (close) {
+          var sel = h("select", {}, Object.keys(REASONS).map(function (k) { return h("option", { value: k }, REASONS[k]); }));
+          var go = h("button", { class: "btn", type: "button" }, "Enviar denúncia");
+          go.addEventListener("click", function () {
+            api("/photos/comments/" + c.id + "/report", { method: "POST", body: { reason: sel.value } })
+              .then(function () { close(); toast("Denúncia enviada. Obrigado por cuidar da comunidade."); })
+              .catch(function (e) { toast(e.message); });
+          });
+          return h("div", {}, h("label", {}, "Motivo"), sel,
+            h("div", { class: "modal-actions" },
+              h("button", { class: "btn ghost", type: "button", onclick: close }, "Cancelar"), go));
+        });
+      } }, "Denunciar"));
+      el.append(avatar(c.author_name, c.author_username, "avatar-sm", c.author_has_avatar),
+        h("div", { class: "comment-bubble" },
+          h("a", { class: "who", href: "#/u/" + c.author_username }, c.author_name),
+          h("p", {}, c.body), tools));
+      return el;
+    }
+    api("/photos/" + photo.id + "/comments").then(function (d) {
+      d.comments.forEach(function (c) { list.append(item(c)); });
+    }).catch(function (e) { list.append(h("p", { class: "error-text" }, e.message)); });
+    function submit() {
+      var body = input.value.trim();
+      if (!body) { input.focus(); return; }
+      send.disabled = true;
+      api("/photos/" + photo.id + "/comments", { method: "POST", body: { body: body } })
+        .then(function (d) {
+          input.value = ""; list.append(item(d.comment));
+          count++; countEl.textContent = count;
+        }).catch(function (e) { toast(e.message); })
+        .then(function () { send.disabled = false; input.focus(); });
+    }
+    send.addEventListener("click", submit);
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); submit(); }
+    });
+    box.append(h("div", { class: "chat-form" }, input, send));
+    return box;
+  }
+
+  function renderPhotos() {
+    view.append(h("h1", { class: "view-title" }, "📷 Fotos"));
+    var feed = h("div", {});
+    var extra = h("div", {});
+    view.append(feed, extra);
+
+    function photoCard(p) {
+      var likeBtn = h("button", { class: "btn ghost", type: "button" },
+        (p.liked ? "❤️ " : "🤍 ") + p.likes);
+      likeBtn.addEventListener("click", function () {
+        api("/photos/" + p.id + "/like", { method: "POST", body: {} }).then(function (d) {
+          p.liked = d.liked; p.likes = d.likes;
+          likeBtn.textContent = (d.liked ? "❤️ " : "🤍 ") + d.likes;
+        }).catch(function (e) { toast(e.message); });
+      });
+      var countEl = h("span", {}, p.comments);
+      var commentsWrap = h("div", {});
+      var commentsOpen = false;
+      var commentBtn = h("button", { class: "btn ghost", type: "button" }, "💬 ", countEl);
+      commentBtn.addEventListener("click", function () {
+        commentsOpen = !commentsOpen;
+        commentsWrap.replaceChildren();
+        if (commentsOpen) commentsWrap.append(photoCommentsBox(p, countEl));
+      });
+      var card = h("section", { class: "card photo-post" },
+        h("div", { class: "photo-head" },
+          avatar(p.author_name, p.author_username, null, p.author_has_avatar),
+          h("div", {},
+            h("a", { class: "who", href: "#/u/" + p.author_username },
+              p.author_name + (p.author_is_verified ? " ✔️" : "")),
+            h("span", { class: "muted", style: "display:block;font-size:12.5px" }, timeAgo(p.created_at)))),
+        h("img", { class: "photo-img", src: "/api/photos/" + p.id + "/image", alt: p.caption || "Foto da comunidade", loading: "lazy" }),
+        p.caption ? h("p", { class: "photo-caption" },
+          h("b", {}, "@" + p.author_username + " "), p.caption) : null,
+        h("div", { class: "profile-actions" }, likeBtn, commentBtn,
+          p.mine ? null : h("button", { class: "btn ghost", type: "button", onclick: function () {
+            photoReportDialog(p, function () { card.remove(); });
+          } }, "Denunciar")),
+        commentsWrap);
+      return card;
+    }
+
+    function uploadCard(d) {
+      if (d.posting_blocked) {
+        return h("section", { class: "card" },
+          h("p", { class: "muted", style: "margin:0" },
+            "🚫 Sua conta está bloqueada de postar fotos e vídeos pela moderação. ",
+            "Você continua podendo assistir, curtir e comentar."));
+      }
+      var file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", "aria-label": "Arquivo da foto" });
+      var caption = h("input", { type: "text", maxlength: "500", placeholder: "Legenda (opcional)", "aria-label": "Legenda" });
+      var preview = h("div", {});
+      var err = h("p", { class: "error-text", hidden: true });
+      var send = h("button", { class: "btn", type: "button" },
+        d.trust && d.trust.trusted ? "Publicar foto" : "Enviar para aprovação");
+      var prepared = null;
+      file.addEventListener("change", function () {
+        prepared = null; preview.replaceChildren(); err.hidden = true;
+        var f = file.files && file.files[0];
+        if (!f) return;
+        if (!/^image\/(jpeg|png|webp)$/.test(f.type)) {
+          err.textContent = "Envie uma foto JPG, PNG ou WebP."; err.hidden = false; return;
+        }
+        var reader = new FileReader();
+        reader.onerror = function () {
+          err.textContent = "Não consegui ler essa imagem. Tente outra."; err.hidden = false;
+        };
+        reader.onload = function () {
+          var img = new Image();
+          img.onerror = reader.onerror;
+          img.onload = function () {
+            // Reduz para no máximo 1600px no maior lado, JPEG.
+            var scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+            var canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+            canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+            canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob(function (blob) {
+              if (!blob) { reader.onerror(); return; }
+              prepared = blob;
+              preview.append(h("img", { class: "photo-img", src: URL.createObjectURL(blob), alt: "Prévia da foto" }));
+            }, "image/jpeg", 0.85);
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(f);
+      });
+      send.addEventListener("click", function () {
+        err.hidden = true;
+        if (!prepared) { err.textContent = "Escolha a foto primeiro."; err.hidden = false; return; }
+        if (prepared.size > 5 * 1024 * 1024) {
+          err.textContent = "Foto grande demais (máximo 5 MB)."; err.hidden = false; return;
+        }
+        send.disabled = true; send.textContent = "Enviando…";
+        fetch("/api/photos?caption=" + encodeURIComponent(caption.value.trim()), {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "image/jpeg" }, body: prepared
+        }).then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (body) {
+            if (!r.ok) throw new Error(body.error || "Não foi possível enviar a foto.");
+            toast(body.photo && body.photo.status === "approved"
+              ? "Foto publicada! 📷"
+              : "Foto enviada! Ela aparece para todos depois da aprovação. 🙏");
+            route();
+          });
+        }).catch(function (e) {
+          err.textContent = e.message; err.hidden = false;
+          send.disabled = false;
+          send.textContent = d.trust && d.trust.trusted ? "Publicar foto" : "Enviar para aprovação";
+        });
+      });
+      return h("section", { class: "card panel-form" },
+        h("h2", { style: "margin:0 0 10px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Postar uma foto"),
+        h("p", { class: "muted", style: "margin:0 0 12px" },
+          d.trust && d.trust.trusted
+            ? "Sua conta é confiável: a foto publica direto. ✅"
+            : "Os 3 primeiros posts (foto ou vídeo) passam pela aprovação da moderação; " +
+              "depois de 3 aprovados, sua conta publica direto." +
+              (d.trust ? " Faltam " + d.trust.missing + " aprovação(ões)." : "")),
+        h("div", { class: "field" }, h("label", {}, "Foto"), file),
+        preview,
+        h("div", { class: "field" }, h("label", {}, "Legenda"), caption),
+        err, send);
+    }
+
+    function load() {
+      feed.replaceChildren(h("p", { class: "empty" }, "Carregando fotos…"));
+      return api("/photos").then(function (d) {
+        feed.replaceChildren();
+        if (!d.photos.length) {
+          feed.append(h("p", { class: "empty" },
+            "Nenhuma foto por aqui ainda. Que tal postar a primeira? 📷"));
+        }
+        d.photos.forEach(function (p) { feed.append(photoCard(p)); });
+        extra.replaceChildren(uploadCard(d));
+        var mineBox = h("div", {});
+        extra.append(mineBox);
+        api("/photos/mine").then(function (m) {
+          if (!m.photos.length) return;
+          mineBox.append(h("h2", { class: "view-title", style: "font-size:20px" }, "Minhas fotos"));
+          if (m.trust) {
+            mineBox.append(h("p", { class: "muted", style: "margin:0 0 12px" },
+              m.posting_blocked
+                ? "🚫 Conta bloqueada de postar foto e vídeo pela moderação."
+                : m.trust.trusted
+                  ? "✅ Conta confiável: foto e vídeo publicam direto."
+                  : "⏳ Faltam " + m.trust.missing + " post(s) aprovado(s) (foto ou vídeo) para publicar direto."));
+          }
+          m.photos.forEach(function (p) {
+            mineBox.append(h("section", { class: "card" },
+              h("img", { class: "photo-img", src: "/api/photos/" + p.id + "/image", alt: p.caption || "Minha foto", loading: "lazy" }),
+              h("p", { style: "margin:8px 0 0" },
+                p.status === "pending" && p.pending_reason === "reports"
+                  ? "⚠️ Em revisão por denúncias"
+                  : (PHOTO_STATUS[p.status] || p.status),
+                p.report_count ? " · " + p.report_count + " denúncia(s)" : ""),
+              p.caption ? h("p", { class: "muted", style: "margin:4px 0 0" }, p.caption) : null));
+          });
+        }).catch(function () {});
+        if (d.is_admin) extra.append(moderationCard());
+      });
+    }
+    return load();
+  }
+
 
   function renderPeople() {
     var results = h("div", {});
@@ -1431,7 +2061,7 @@
     var parts = window.location.hash.replace(/^#\/?/, "").split("/");
     var page = parts[0] || "home";
     if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
-    var tab = { home: "home", biblia: "biblia", grupos: "grupos", grupo: "grupos", pessoas: "pessoas", mensagens: "mensagens", perfil: "perfil", u: "perfil", conta: "perfil", apoie: "perfil", notificacoes: "home", post: "home" }[page] || "home";
+    var tab = { home: "home", biblia: "biblia", grupos: "grupos", grupo: "grupos", pessoas: "pessoas", mensagens: "mensagens", perfil: "perfil", u: "perfil", conta: "perfil", apoie: "perfil", reels: "reels", fotos: "fotos", notificacoes: "home", post: "home" }[page] || "home";
     if (page === "u" && decodeURIComponent(parts[1] || "") !== me.username) tab = "pessoas";
     document.querySelectorAll(".tabs a").forEach(function (a) {
       a.classList.toggle("active", a.dataset.tab === tab);
@@ -1456,6 +2086,8 @@
       case "u": job = renderProfile(decodeURIComponent(parts[1] || "")); break;
       case "conta": job = renderAccount(); break;
       case "apoie": job = renderApoie(); break;
+      case "reels": job = renderReels(); break;
+      case "fotos": job = renderPhotos(); break;
       default: job = renderHome();
     }
     job.catch(function (e) {

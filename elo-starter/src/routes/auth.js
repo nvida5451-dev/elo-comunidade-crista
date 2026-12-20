@@ -41,7 +41,12 @@ function publicUser(row) {
     church_name: row.church_name,
     bio: row.bio,
     is_admin: row.is_admin,
-    has_avatar: !!row.has_avatar
+    has_avatar: !!row.has_avatar,
+    is_commercial: !!row.is_commercial,
+    is_verified: !!row.is_verified,
+    posting_blocked: !!row.posting_blocked,
+    trusted: !!row.reels_trusted,
+    approvals: Math.min(3, Number(row.reels_approval_count || 0))
   };
 }
 
@@ -183,7 +188,7 @@ router.post("/logout", (req, res, next) => {
 router.get("/me", requireAuth, async (req, res, next) => {
   try {
     const result = await pool.query(
-      "SELECT id, name, username, city, state, church_name, bio, is_admin, (avatar_data IS NOT NULL) AS has_avatar FROM users WHERE id = $1",
+      "SELECT id, name, username, city, state, church_name, bio, is_admin, is_commercial, is_verified, posting_blocked, reels_trusted, reels_approval_count, (avatar_data IS NOT NULL) AS has_avatar FROM users WHERE id = $1",
       [req.session.userId]
     );
     if (!result.rows[0]) {

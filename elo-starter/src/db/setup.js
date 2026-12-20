@@ -14,7 +14,10 @@ const MIGRATIONS = [
   "schema.sql",
   "002_community.sql",
   "003_bible_community_safety.sql",
-  "004_avatar_calls.sql"
+  "004_avatar_calls.sql",
+  "005_reels.sql",
+  "006_reels_trust.sql",
+  "007_photos_moderation.sql"
 ];
 
 async function runFile(file) {
