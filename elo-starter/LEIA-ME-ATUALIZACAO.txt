@@ -1,14 +1,14 @@
-ELO v0.4.2 — assetlinks embutido no código (correção)
+ELO v0.4.3 — assetlinks público e independente + versão no rodapé
 
 O QUE MUDOU
-- A rota /.well-known/assetlinks.json agora responde com o JSON
-  embutido direto no código do servidor, sem ler arquivo do disco.
-  (Na v0.4.1 a pasta .well-known não acompanhou o upload e a rota
-  retornava erro interno em produção.)
-- Mantidos os dois pacotes do app Android
-  (app.onrender.comunidade_crista.twa e
-  com.onrender.comunidade_crista.twa), com a impressão digital em
-  letras MAIÚSCULAS, como o Android exige.
+- A rota /.well-known/assetlinks.json responde com o JSON embutido no
+  código (sem ler arquivo do disco), registrada ANTES da sessão, da
+  autenticação e de qualquer acesso ao banco: responde pública, sem
+  login e mesmo se o banco estiver fora do ar. Testada localmente com
+  banco propositalmente quebrado: HTTP 200, application/json, os dois
+  pacotes do app e a impressão digital em MAIÚSCULAS.
+- Versão visível no rodapé: "ELO v0.4.3" na comunidade e "v0.4.3" na
+  página inicial, para confirmar que a versão nova entrou no ar.
 - Inclui tudo da v0.4.0: seguidores/seguindo/publicações clicáveis,
   página Apoie o ELO e PWA (manifest, sw.js, ícones).
 
@@ -19,8 +19,7 @@ PARA SUBIR (mesmo jeito de antes)
 3. Clique em Commit changes e espere o deploy no Render.
 
 PARA CONFERIR DEPOIS DO DEPLOY
-- Abra https://elo-comunidade-crista.onrender.com/.well-known/assetlinks.json
-  Tem que mostrar o JSON dos dois pacotes, com a impressão digital em
-  maiúsculas.
-- Depois reinstale/atualize o app Android: a barra de endereço deve
-  sumir. Se não sumir na hora, limpe os dados do app ou reinstale.
+- Rodapé do ELO mostrando v0.4.3 = versão nova no ar.
+- https://elo-comunidade-crista.onrender.com/.well-known/assetlinks.json
+  mostrando o JSON dos dois pacotes.
+- Reinstale/atualize o app Android: a barra de endereço deve sumir.
