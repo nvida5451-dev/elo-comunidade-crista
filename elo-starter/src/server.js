@@ -14,6 +14,7 @@ const usersRouter = require("./routes/users");
 const adminRouter = require("./routes/admin");
 const bibleRouter = require("./routes/bible");
 const socialRouter = require("./routes/social");
+const callsRouter = require("./routes/calls");
 const { requireAuthPage, requireAdminPage, sameOriginOnly } = require("./middleware/auth");
 
 const app = express();
@@ -24,6 +25,8 @@ const isProduction = process.env.NODE_ENV === "production";
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 app.use(helmet());
+// A foto de perfil chega como data URL (até ~400 KB): limite maior só nessa rota.
+app.use("/api/me/avatar", express.json({ limit: "600kb" }));
 app.use(express.json({ limit: "100kb" }));
 app.use(express.urlencoded({ extended: false, limit: "100kb" }));
 
@@ -56,6 +59,7 @@ app.use("/api", usersRouter);
 app.use("/api", adminRouter);
 app.use("/api", bibleRouter);
 app.use("/api", socialRouter);
+app.use("/api", callsRouter);
 
 // Página só para quem está logado (fica fora de /public de propósito).
 app.get("/comunidade", requireAuthPage, (_req, res) => {

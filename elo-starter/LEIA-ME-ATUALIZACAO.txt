@@ -1,32 +1,36 @@
-ELO v0.2.1 — correções do checkbox e do e-mail (pacote corrigido)
+ELO v0.3.0 — foto de perfil e videochamada
 
-O QUE MUDOU NESTE PACOTE
-No GitHub, o código do ELO fica dentro da pasta elo-starter, e é de lá
-que o Render publica o site. Por isso este zip já traz a pasta
-elo-starter pronta: assim a correção cai no lugar certo.
+O QUE TEM DE NOVO
+1. Foto de perfil: em "Minha conta" você adiciona, troca ou remove sua
+   foto. Ela aparece nas publicações, comentários, pessoas, conversas,
+   notificações e no seu perfil. Sem foto, continua a inicial colorida.
+2. Videochamada 1:1: botão "📹 Videochamada" na conversa e no perfil
+   de quem se segue mutuamente (mesma regra das mensagens). Quem
+   recebe vê o aviso "está ligando" em qualquer tela, com Aceitar e
+   Recusar. Na chamada dá para silenciar o microfone, desligar a
+   câmera e desligar. A chamada NÃO é gravada e é só entre duas
+   pessoas (sem chamada em grupo).
 
-COMO SUBIR (importante, é diferente do pacote anterior)
-1. Extraia este zip.
-2. No GitHub, na página principal do repositório (onde aparece a pasta
-   elo-starter), clique em Add file > Upload files.
-3. Arraste a PASTA elo-starter inteira (não os arquivos de dentro dela,
-   e não o zip fechado). O GitHub substitui os arquivos de mesmo nome.
-4. Clique em Commit changes.
+COMO SUBIR (igual às outras vezes)
+1. Extraia este zip numa pasta vazia.
+2. Abra o repositório no GitHub e clique em "Add file" > "Upload files".
+3. Arraste a pasta "elo-starter" INTEIRA (não os arquivos de dentro,
+   nem o zip fechado) e clique em "Commit changes".
+4. Espere o deploy no Render terminar. A migração nova (foto e
+   chamadas) roda sozinha na subida do servidor; não precisa mexer
+   no banco nem nas variáveis.
 
-O QUE A VERSÃO 0.2.1 CORRIGE
-1. Checkbox dos acordos: a caixinha marcada agora aparece preenchida.
-2. E-mail pela API do Brevo (HTTPS): o plano gratuito do Render bloqueia
-   as portas de SMTP, por isso dava "Connection timeout".
+COMO TESTAR
+Foto: entre no ELO > Minha conta > Adicionar foto > escolha uma
+imagem. Confira se ela aparece no seu perfil e numa publicação.
+Depois teste "Remover foto" se quiser.
 
-PARA O E-MAIL FUNCIONAR DE VERDADE (antes do commit)
-1. No Brevo: confirme o e-mail remetente em
-   Settings > Senders & IPs > Senders.
-2. No Brevo: Settings > SMTP & API > API keys > gere uma chave de API
-   (começa com xkeysib-). Não é a chave SMTP.
-3. No Render, serviço do ELO > Environment, adicione:
-     BREVO_API_KEY = a chave gerada (cole só lá, não mande para ninguém)
-     MAIL_FROM = ELO <seu-email-remetente-confirmado>
-     APP_URL = https://elo-comunidade-crista.onrender.com
-4. Suba a pasta elo-starter no GitHub como explicado acima e faça o commit.
-5. Depois do deploy, na tela de login clique em "Confirmar e-mail" /
-   reenviar link, e confira sua caixa de entrada (e o spam).
+Videochamada: precisa de outra pessoa com conta no ELO, e vocês
+precisam se seguir mutuamente. Abra a conversa com ela (ou o perfil)
+e toque em "📹 Videochamada". O navegador vai pedir permissão para
+câmera e microfone — permita nos dois aparelhos. A outra pessoa
+recebe o aviso e toca em "Aceitar".
+
+Se a chamada não conectar: em algumas redes (principalmente 4G/5G de
+certas operadoras) a conexão direta pode falhar. Tentem no Wi-Fi.
+Isso é uma limitação conhecida desta versão.

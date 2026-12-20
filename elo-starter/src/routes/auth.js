@@ -40,7 +40,8 @@ function publicUser(row) {
     state: row.state,
     church_name: row.church_name,
     bio: row.bio,
-    is_admin: row.is_admin
+    is_admin: row.is_admin,
+    has_avatar: !!row.has_avatar
   };
 }
 
@@ -182,7 +183,7 @@ router.post("/logout", (req, res, next) => {
 router.get("/me", requireAuth, async (req, res, next) => {
   try {
     const result = await pool.query(
-      "SELECT id, name, username, city, state, church_name, bio, is_admin FROM users WHERE id = $1",
+      "SELECT id, name, username, city, state, church_name, bio, is_admin, (avatar_data IS NOT NULL) AS has_avatar FROM users WHERE id = $1",
       [req.session.userId]
     );
     if (!result.rows[0]) {

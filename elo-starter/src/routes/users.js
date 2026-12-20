@@ -1,4 +1,5 @@
 const express = require("express");
+const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const pool = require("../db/pool");
 const { requireAuth, attachUser } = require("../middleware/auth");
@@ -33,6 +34,7 @@ router.get("/users", wrap(async (req, res) => {
   }
   const result = await pool.query(
     `SELECT u.id, u.name, u.username, u.city, u.state, u.church_name,
+            (u.avatar_data IS NOT NULL) AS has_avatar,
             EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.followed_id = u.id) AS is_following,
             EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = u.id AND f.followed_id = $1) AS follows_me
      FROM users u WHERE u.id <> $1 AND ${NOT_BLOCKED} AND ${NOT_SUSPENDED} ${filter}
@@ -47,6 +49,7 @@ router.get("/users/:username", wrap(async (req, res) => {
   if (!USERNAME_RE.test(username)) return res.status(404).json({ error: "Pessoa não encontrada." });
   const result = await pool.query(
     `SELECT u.id, u.name, u.username, u.bio, u.city, u.state, u.church_name, u.created_at,
+       (u.avatar_data IS NOT NULL) AS has_avatar,
        (SELECT COUNT(*) FROM follows WHERE followed_id = u.id)::int AS followers,
        (SELECT COUNT(*) FROM follows WHERE follower_id = u.id)::int AS following,
        (SELECT COUNT(*) FROM posts WHERE author_id = u.id AND NOT hidden)::int AS posts,
@@ -142,6 +145,72 @@ router.delete("/users/:username/follow", wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+
+// ---------- Foto de perfil ----------
+// A imagem chega já reduzida pelo navegador (máx. 512x512 JPEG) como
+// data URL e fica guardada no banco. Servida por rota própria para
+// não inchar as listagens.
+
+const AVATAR_RE = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
+const AVATAR_MAX_CHARS = 400000; // ~300 KB de imagem
+
+async function saveAvatar(req, res) {
+  const data = typeof req.body.avatar === "string" ? req.body.avatar : "";
+  const match = AVATAR_RE.exec(data);
+  if (!match || data.length > AVATAR_MAX_CHARS) {
+    return res.status(400).json({
+      error: "Foto inválida ou grande demais. Escolha uma imagem JPG, PNG ou WebP menor."
+    });
+  }
+  // Confere que o base64 decodifica de verdade e não é gigante.
+  const bytes = Buffer.from(match[2], "base64");
+  if (!bytes.length || bytes.length > 300000) {
+    return res.status(400).json({ error: "Foto inválida ou grande demais." });
+  }
+  await pool.query(
+    "UPDATE users SET avatar_data = $2, updated_at = NOW() WHERE id = $1",
+    [req.user.id, data]
+  );
+  res.json({ ok: true, has_avatar: true });
+}
+router.put("/me/avatar", wrap(saveAvatar));
+router.patch("/me/avatar", wrap(saveAvatar));
+
+router.delete("/me/avatar", wrap(async (req, res) => {
+  await pool.query(
+    "UPDATE users SET avatar_data = NULL, updated_at = NOW() WHERE id = $1",
+    [req.user.id]
+  );
+  res.json({ ok: true, has_avatar: false });
+}));
+
+router.get("/users/:username/avatar", wrap(async (req, res) => {
+  const username = String(req.params.username).toLowerCase();
+  if (!USERNAME_RE.test(username)) return res.status(404).json({ error: "Sem foto." });
+  const result = await pool.query(
+    `SELECT u.id, u.avatar_data,
+            (u.suspended_until IS NOT NULL AND u.suspended_until > NOW()) AS suspended,
+            EXISTS (SELECT 1 FROM blocks b
+                     WHERE (b.blocker_id = $2 AND b.blocked_id = u.id)
+                        OR (b.blocker_id = u.id AND b.blocked_id = $2)) AS blocked
+     FROM users u WHERE u.username = $1`,
+    [username, req.user.id]
+  );
+  const row = result.rows[0];
+  const isMe = row && String(row.id) === String(req.user.id);
+  if (!row || !row.avatar_data || (!isMe && (row.blocked || row.suspended))) {
+    return res.status(404).json({ error: "Sem foto." });
+  }
+  const match = AVATAR_RE.exec(row.avatar_data);
+  if (!match) return res.status(404).json({ error: "Sem foto." });
+  const etag = '"' + crypto.createHash("sha1").update(row.avatar_data).digest("hex") + '"';
+  res.set("Cache-Control", "private, max-age=300");
+  res.set("ETag", etag);
+  if (req.get("if-none-match") === etag) return res.status(304).end();
+  res.set("Content-Type", "image/" + match[1]);
+  res.send(Buffer.from(match[2], "base64"));
+}));
+
 router.patch("/me", wrap(async (req, res) => {
   const { errors, values } = validateProfile(req.body);
   if (Object.keys(errors).length) {
@@ -150,7 +219,8 @@ router.patch("/me", wrap(async (req, res) => {
   const result = await pool.query(
     `UPDATE users SET name = $2, bio = $3, city = $4, state = $5, church_name = $6, updated_at = NOW()
      WHERE id = $1
-     RETURNING id, name, username, bio, city, state, church_name`,
+     RETURNING id, name, username, bio, city, state, church_name,
+                (avatar_data IS NOT NULL) AS has_avatar`,
     [req.user.id, values.name, values.bio, values.city, values.state, values.church_name]
   );
   res.json({ user: result.rows[0] });

@@ -9,6 +9,8 @@ Rede social evangélica para conversar sobre a Bíblia, formar grupos e fazer am
 - **Grupos:** criar, entrar, sair, publicar no grupo e apagar (quem criou).
 - **Pessoas:** buscar por nome, cidade ou igreja, seguir, ver perfil, aba "Seguindo" e **bloquear** (some com a pessoa dos dois lados e impede mensagens).
 - **Mensagens diretas:** só entre quem se segue **mutuamente**, com denunciar mensagem e bloquear.
+- **Foto de perfil:** enviar/trocar/remover em *Minha conta* (a imagem é reduzida no navegador para no máximo 512×512 e guardada no banco).
+- **Videochamada 1:1:** botão na conversa e no perfil de quem se segue mutuamente. WebRTC direto entre os aparelhos (STUN público, sem TURN — em algumas redes pode não conectar), sinalização por polling no banco, **sem gravação** e sem chamada em grupo.
 - **Notificações:** comentário, "Amém"/oração, novo seguidor, mensagem, pedido respondido e entrada no seu grupo, com selo de não lidas.
 - **Moderação:** denunciar publicação, comentário, perfil, grupo e mensagem; painel `/admin` para esconder conteúdo, apagar grupo, **suspender contas** (7/30/90 dias ou permanente) e reativar.
 - **Páginas legais:** Termos de Uso, Política de Privacidade (modelos) e Diretrizes da Comunidade.
@@ -20,15 +22,15 @@ Rede social evangélica para conversar sobre a Bíblia, formar grupos e fazer am
 ## Rodar localmente
 1. `npm install`
 2. Copie `.env.example` para `.env` e ajuste `DATABASE_URL` e `SESSION_SECRET`.
-3. No banco, execute **nesta ordem**: `database/schema.sql`, `database/002_community.sql` e `database/003_bible_community_safety.sql`.
+3. No banco, execute **nesta ordem**: `database/schema.sql`, `database/002_community.sql`, `database/003_bible_community_safety.sql` e `database/004_avatar_calls.sql` (ou rode `node src/db/setup.js`, que faz isso e tenta o seed).
 4. `npm run dev` e abra `http://localhost:3000`.
 
 Sem SMTP configurado, os links de confirmação de e-mail e de "esqueci minha senha" aparecem no terminal em vez de serem enviados por e-mail.
 
 ## Atualizar um banco que já existe (Render)
-Execute as migrações que ainda não rodou, **nesta ordem**: `database/002_community.sql` e depois `database/003_bible_community_safety.sql` (as duas podem ser rodadas mais de uma vez sem problema). No painel do Render: seu PostgreSQL → *Connect* → copie o comando `PSQL` → no seu computador, rode `psql "<url>" -f database/003_bible_community_safety.sql`.
+Execute as migrações que ainda não rodou, **nesta ordem**: `database/002_community.sql`, `database/003_bible_community_safety.sql` e `database/004_avatar_calls.sql` (todas podem ser rodadas mais de uma vez sem problema). Com o Start Command `node src/db/setup.js && npm start`, as migrações rodam sozinhas a cada subida. No painel do Render: seu PostgreSQL → *Connect* → copie o comando `PSQL` → no seu computador, rode `psql "<url>" -f database/003_bible_community_safety.sql`.
 
-⚠️ **Antes do deploy desta versão, configure o SMTP** (veja abaixo): em produção o servidor não sobe sem `SMTP_HOST` e `MAIL_FROM`, porque contas novas precisam confirmar o e-mail. Contas que já existiam são consideradas confirmadas pela migração 003.
+⚠️ **Antes do deploy, configure o e-mail** (veja abaixo): em produção o servidor não sobe sem `MAIL_FROM` e `BREVO_API_KEY` (recomendado) ou `SMTP_HOST`, porque contas novas precisam confirmar o e-mail. Contas que já existiam são consideradas confirmadas pela migração 003.
 
 ## Publicar no Render
 Variáveis de ambiente do Web Service:
@@ -39,11 +41,11 @@ Variáveis de ambiente do Web Service:
 | `DATABASE_URL` | URL interna do PostgreSQL do Render |
 | `SESSION_SECRET` | texto aleatório com 32+ caracteres (`node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`) |
 | `APP_URL` | endereço público do site, ex.: `https://elo.onrender.com` (sem barra no final) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | dados do seu serviço de e-mail (veja abaixo) |
+| `BREVO_API_KEY`, `MAIL_FROM` | chave de API do Brevo (começa com `xkeysib-`) e remetente confirmado (veja abaixo) |
 
-Build: `npm install` · Start: `npm start`. Depois do deploy, teste `/api/health`.
+Build: `npm install` · Start: `node src/db/setup.js && npm start` (roda as migrações idempotentes e tenta o seed). Depois do deploy, teste `/api/health`.
 
-**E-mail:** o ELO envia e-mail por SMTP. Serviços como Brevo, Mailgun, Amazon SES ou Resend oferecem SMTP com plano gratuito. Alguns planos de hospedagem bloqueiam certas portas SMTP; se o e-mail não chegar, tente a porta 2525 ou 465, se o seu provedor oferecer.
+**E-mail:** o ELO envia pela **API HTTPS do Brevo** (`BREVO_API_KEY`), porque o plano gratuito do Render bloqueia as portas de SMTP (25/465/587) e o envio tradicional falha com *Connection timeout*. Sem `BREVO_API_KEY`, ele tenta SMTP (`SMTP_HOST` etc.), útil só em plano pago ou local.
 
 ## Criar o primeiro administrador
 Crie sua conta normalmente pelo site e, no banco, execute:
@@ -69,7 +71,7 @@ O que dependia de código já foi feito (confirmação de e-mail, bloqueio, den�
 - [ ] Nunca publicar o arquivo `.env`.
 
 ## Próximos passos sugeridos
-1. **Descoberta de pessoas** — interesses/ministérios no perfil (louvor, jovens, estudo, oração…), filtro por cidade/UF, sugestões de pessoas da mesma cidade/igreja/interesse e foto de perfil.
+1. **Descoberta de pessoas** — interesses/ministérios no perfil (louvor, jovens, estudo, oração…), filtro por cidade/UF e sugestões de pessoas da mesma cidade/igreja/interesse.
 2. **Grupos mais completos** — categorias, grupos privados, editar grupo, moderadores e remoção de membros.
 3. **Depois:** eventos/encontros (online e presenciais), salvar publicações, busca em publicações, plano de leitura bíblica, perfil privado (a coluna `profile_visibility` existe no banco, mas ainda não é usada) e transformar o site em app instalável (PWA) com notificações push.
 

@@ -155,3 +155,24 @@ dialog.modal::backdrop{background:#0b1a2b99}
 .chat-form input{flex:1;height:46px;font:500 16px "DM Sans",sans-serif;border:1.5px solid #d5dce6;border-radius:12px;padding:0 14px;background:#fff;color:var(--ink)}
 @media (min-width:760px){.chat-form{bottom:8px}}
 .profile-actions{flex-wrap:wrap}
+
+/* --- foto de perfil e videochamada (v0.3.0) --- */
+.avatar{position:relative;overflow:hidden}
+.avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.photo-card{display:flex;gap:16px;align-items:flex-start}
+.chat-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.incoming-call{position:fixed;left:12px;right:12px;top:12px;z-index:80;display:flex;align-items:center;gap:12px;background:#fff;border:1.5px solid var(--gold);border-radius:16px;padding:14px;box-shadow:0 18px 50px #142a4340;max-width:560px;margin:0 auto}
+.incoming-call b{display:block;color:var(--navy);font-size:16px}
+.incoming-call span{display:block;color:var(--muted);font-size:13px}
+.incoming-call .call-accept{background:#256b3a;border-color:#256b3a}
+.call-overlay{position:fixed;inset:0;z-index:90;background:#0b1a2b;color:#fff}
+.call-remote{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#0b1a2b}
+.call-local{position:absolute;right:14px;bottom:104px;width:104px;height:140px;object-fit:cover;border-radius:14px;border:2px solid #ffffff55;background:#142a43;transform:scaleX(-1)}
+.call-waiting{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px}
+.call-waiting[hidden]{display:none}
+.call-waiting h2{margin:4px 0 0;font:800 24px Manrope,sans-serif}
+.call-status{margin:0;color:#cfd9e5;font-size:15px}
+.call-controls{position:absolute;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom,0));display:flex;justify-content:center;gap:10px;flex-wrap:wrap;padding:0 12px}
+.call-btn{height:48px;padding:0 18px;border-radius:99px;border:1.5px solid #ffffff66;background:#ffffff1f;color:#fff;font:700 14px "DM Sans",sans-serif;cursor:pointer}
+.call-btn.off{background:#b3372f;border-color:#b3372f}
+.call-btn.hangup{background:#b3372f;border-color:#b3372f}

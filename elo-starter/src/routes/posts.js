@@ -38,6 +38,7 @@ const POST_COLUMNS = `
   p.bible_reference, p.prayer_answered, g.name AS group_name,
   (p.author_id = $1) AS is_author,
   u.name AS author_name, u.username AS author_username,
+  (u.avatar_data IS NOT NULL) AS author_has_avatar,
   (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND NOT c.hidden)::int AS comment_count,
   (SELECT COUNT(*) FROM post_amens a WHERE a.post_id = p.id)::int AS amen_count,
   EXISTS (SELECT 1 FROM post_amens a WHERE a.post_id = p.id AND a.user_id = $1) AS amened,
@@ -221,6 +222,7 @@ router.post("/posts/:id/answered", wrap(async (req, res) => {
 const COMMENT_COLUMNS = `
   c.id, c.body, c.created_at, c.post_id,
   u.name AS author_name, u.username AS author_username,
+  (u.avatar_data IS NOT NULL) AS author_has_avatar,
   (c.author_id = $1 OR $2::boolean OR EXISTS (
      SELECT 1 FROM group_members gm
      WHERE gm.group_id = p.group_id AND gm.user_id = $1 AND gm.role IN ('owner', 'moderator')

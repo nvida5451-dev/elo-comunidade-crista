@@ -110,9 +110,20 @@
     return new Date(iso).toLocaleDateString("pt-BR");
   }
 
-  function avatar(name, cls) {
+  var avatarVersion = 0; // muda ao trocar/remover a própria foto (fura o cache)
+  function avatar(name, username, cls, hasAvatar) {
+    name = name || "?";
     var idx = (name.charCodeAt(0) + name.length) % 5;
-    return h("span", { class: "avatar av" + idx + (cls ? " " + cls : ""), "aria-hidden": "true" }, name.trim().charAt(0).toUpperCase());
+    var el = h("span", { class: "avatar av" + idx + (cls ? " " + cls : ""), "aria-hidden": "true" },
+      name.trim().charAt(0).toUpperCase());
+    if (username && hasAvatar) {
+      var src = "/api/users/" + encodeURIComponent(username) + "/avatar";
+      if (me && username === me.username && avatarVersion) src += "?v=" + avatarVersion;
+      var img = h("img", { src: src, alt: "" });
+      img.addEventListener("error", function () { img.remove(); });
+      el.append(img);
+    }
+    return el;
   }
 
   var toastTimer;
@@ -197,7 +208,7 @@
         } }, "Apagar"));
       }
       tools.append(h("button", { type: "button", onclick: function () { reportDialog("comment", c.id); } }, "Denunciar"));
-      el.append(avatar(c.author_name, "avatar-sm"),
+      el.append(avatar(c.author_name, c.author_username, "avatar-sm", c.author_has_avatar),
         h("div", { class: "comment-bubble" },
           h("a", { class: "who", href: "#/u/" + c.author_username }, c.author_name),
           h("p", {}, c.body), tools));
@@ -229,7 +240,7 @@
     var sub = h("span", { class: "post-sub" }, "@" + p.author_username + " · " + timeAgo(p.created_at),
       p.group_id ? h("a", { class: "tag", href: "#/grupo/" + p.group_id }, p.group_name) : null);
     card.append(h("div", { class: "post-head" },
-      avatar(p.author_name),
+      avatar(p.author_name, p.author_username, null, p.author_has_avatar),
       h("div", { class: "post-meta" }, h("a", { class: "post-author", href: "#/u/" + p.author_username }, p.author_name), sub)));
     var tags = h("div", { class: "post-tags" },
       h("span", { class: "tag cat" }, CATEGORIES[p.category] || CATEGORIES.reflexao),
@@ -350,7 +361,7 @@
         .then(function () { btn.disabled = false; });
     });
     return h("div", { class: "card composer" },
-      h("div", { class: "composer-row" }, avatar(me.name), ta),
+      h("div", { class: "composer-row" }, avatar(me.name, me.username, null, me.has_avatar), ta),
       h("div", { class: "composer-meta" }, catSel, refInput),
       h("div", { class: "composer-foot" }, sel || h("span"), btn), err);
   }
@@ -572,7 +583,7 @@
           text = actor + " interagiu com você.";
         }
         view.append(h("a", { class: "card notif" + (n.read_at ? "" : " unread"), href: href },
-          avatar(actor),
+          avatar(actor, n.actor_username, null, n.actor_has_avatar),
           h("div", { style: "flex:1;min-width:0" },
             h("span", { style: "font-weight:600;color:#142a43" }, text),
             n.post_snippet ? h("p", {}, "“" + n.post_snippet + "”") : null),
@@ -594,7 +605,7 @@
       }
       d.conversations.forEach(function (c) {
         view.append(h("a", { class: "card person", href: "#/mensagens/" + c.username, style: "text-decoration:none;color:inherit" },
-          avatar(c.name),
+          avatar(c.name, c.username, null, c.has_avatar),
           h("div", { class: "person-info" },
             h("span", { style: "font-weight:700;color:#142a43;font-size:16px" }, c.name),
             h("span", {}, (c.last_mine ? "Você: " : "") + (c.last_body || ""))),
@@ -634,8 +645,16 @@
 
     function load() {
       return api("/conversations/" + encodeURIComponent(username)).then(function (d) {
-        head.replaceChildren(h("h1", { class: "view-title" },
-          h("a", { href: "#/u/" + d.user.username, style: "color:inherit" }, d.user.name)));
+        var headRow = h("div", { class: "chat-head" },
+          avatar(d.user.name, d.user.username, null, d.user.has_avatar),
+          h("h1", { class: "view-title", style: "margin:0;flex:1;min-width:0" },
+            h("a", { href: "#/u/" + d.user.username, style: "color:inherit" }, d.user.name)));
+        if (d.can_send) {
+          headRow.append(h("button", { class: "btn", type: "button", onclick: function () {
+            startCall(d.user);
+          } }, "📹 Videochamada"));
+        }
+        head.replaceChildren(headRow);
         drawMessages(d.messages);
         refreshBadges();
         if (!d.can_send) {
@@ -800,7 +819,7 @@
         if (!d.users.length) results.append(h("p", { class: "empty" }, q ? "Ninguém encontrado com essa busca." : "Você é a primeira pessoa por aqui! Convide amigos da igreja."));
         else if (!q) results.append(h("p", { class: "muted", style: "margin:0 0 10px;font-size:14px" }, "Quem entrou há pouco tempo:"));
         d.users.forEach(function (u) {
-          results.append(h("div", { class: "card person" }, avatar(u.name),
+          results.append(h("div", { class: "card person" }, avatar(u.name, u.username, null, u.has_avatar),
             h("div", { class: "person-info" }, h("a", { href: "#/u/" + u.username }, u.name),
               h("span", {}, "@" + u.username + (u.follows_me ? " · segue você" : "")),
               place(u) ? h("span", {}, place(u)) : null),
@@ -833,6 +852,9 @@
         }));
         if (u.can_message) {
           actions.append(h("a", { class: "btn", href: "#/mensagens/" + u.username, style: "display:inline-flex;align-items:center" }, "💬 Mensagem"));
+          actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () {
+            startCall({ name: u.name, username: u.username, has_avatar: u.has_avatar });
+          } }, "📹 Videochamada"));
         }
         actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () {
           reportDialog("user", u.id);
@@ -845,7 +867,7 @@
         } }, "Bloquear"));
       }
       view.append(h("div", { class: "card profile-head" },
-        h("div", { class: "profile-top" }, avatar(u.name, "avatar-lg"),
+        h("div", { class: "profile-top" }, avatar(u.name, u.username, "avatar-lg", u.has_avatar),
           h("div", {}, h("h1", {}, u.name), h("span", { class: "muted" }, "@" + u.username))),
         u.bio ? h("p", { class: "profile-bio" }, u.bio) : null,
         place(u) ? h("p", { class: "profile-facts" }, place(u)) : null,
@@ -925,7 +947,69 @@
       });
     } }, "Excluir minha conta");
 
-    view.append(h("h1", { class: "view-title" }, "Minha conta"), form,
+    // ----- foto de perfil -----
+    var previewWrap = h("span", {});
+    var removeBtn = h("button", { class: "btn ghost", type: "button" }, "Remover foto");
+    var fileInput = h("input", { type: "file", accept: "image/*", hidden: true, "aria-label": "Escolher foto de perfil" });
+    var changeBtn = h("button", { class: "btn", type: "button" }, "Alterar foto");
+    function drawPreview() {
+      previewWrap.replaceChildren(avatar(me.name, me.username, "avatar-lg", me.has_avatar));
+      removeBtn.hidden = !me.has_avatar;
+      changeBtn.textContent = me.has_avatar ? "Alterar foto" : "Adicionar foto";
+    }
+    changeBtn.addEventListener("click", function () { fileInput.click(); });
+    removeBtn.addEventListener("click", function () {
+      removeBtn.disabled = true;
+      api("/me/avatar", { method: "DELETE" }).then(function () {
+        me.has_avatar = false; avatarVersion = Date.now(); drawPreview();
+        toast("Foto removida. Voltou a inicial colorida.");
+      }).catch(function (e) { toast(e.message); })
+        .then(function () { removeBtn.disabled = false; });
+    });
+    fileInput.addEventListener("change", function () {
+      var file = fileInput.files && fileInput.files[0];
+      fileInput.value = "";
+      if (!file) return;
+      if (!/^image\//.test(file.type)) { toast("Escolha um arquivo de imagem."); return; }
+      if (file.size > 15 * 1024 * 1024) { toast("Imagem grande demais. Escolha uma menor."); return; }
+      changeBtn.disabled = true;
+      changeBtn.textContent = "Enviando…";
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        // Recorta um quadrado do centro e reduz para no máximo 512x512.
+        var side = Math.min(img.naturalWidth, img.naturalHeight);
+        var size = Math.min(512, side);
+        var canvas = document.createElement("canvas");
+        canvas.width = size; canvas.height = size;
+        canvas.getContext("2d").drawImage(img,
+          (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side,
+          0, 0, size, size);
+        var dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+        api("/me/avatar", { method: "PUT", body: { avatar: dataUrl } }).then(function () {
+          me.has_avatar = true; avatarVersion = Date.now(); drawPreview();
+          toast("Foto de perfil atualizada! 📸");
+        }).catch(function (e) { toast(e.message); drawPreview(); })
+          .then(function () { changeBtn.disabled = false; });
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        toast("Não consegui ler essa imagem. Tente outra.");
+        changeBtn.disabled = false; drawPreview();
+      };
+      img.src = url;
+    });
+    drawPreview();
+    var photoCard = h("section", { class: "card photo-card" },
+      previewWrap,
+      h("div", { style: "flex:1;min-width:0" },
+        h("h2", { style: "margin:0 0 4px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Foto de perfil"),
+        h("p", { class: "muted", style: "margin:0;font-size:14px;line-height:1.55" },
+          "Aparece para a comunidade nas suas publicações, comentários e perfil."),
+        h("div", { class: "profile-actions" }, changeBtn, removeBtn, fileInput)));
+
+    view.append(h("h1", { class: "view-title" }, "Minha conta"), photoCard, form,
       h("section", { class: "card danger-zone" }, h("h2", {}, "Excluir conta"),
         h("p", {}, "Você pode apagar sua conta e todos os seus dados a qualquer momento."), delBtn),
       h("p", { class: "muted", style: "font-size:13px;text-align:center" },
@@ -933,6 +1017,289 @@
         h("a", { href: "/privacidade.html", target: "_blank", rel: "noopener" }, "Política de Privacidade"), " · ",
         h("a", { href: "/diretrizes.html", target: "_blank", rel: "noopener" }, "Diretrizes da Comunidade")));
     return Promise.resolve();
+  }
+
+  // ---------- videochamada 1:1 (WebRTC) ----------
+  // O áudio/vídeo vai direto de um aparelho para o outro; o servidor só
+  // repassa os recados de conexão (offer/answer/ICE) por polling.
+  // Sem gravação e sem chamada em grupo.
+
+  var call = null; // chamada atual ou tocando
+  var lastSignalId = null;
+
+  function sendSignal(toUsername, type, payload) {
+    return api("/calls/signal", {
+      method: "POST",
+      body: { to_username: toUsername, type: type, payload: payload || null }
+    });
+  }
+
+  function mediaErrorMessage(e) {
+    if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) {
+      return "Você não permitiu a câmera/microfone. Permita o acesso nas configurações do navegador e tente de novo.";
+    }
+    if (e && (e.name === "NotFoundError" || e.name === "OverconstrainedError")) {
+      return "Não encontrei câmera ou microfone neste aparelho.";
+    }
+    return "Não consegui acessar a câmera/microfone.";
+  }
+
+  function getMedia() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return Promise.reject(new Error("Este navegador não suporta videochamada."));
+    }
+    return navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+  }
+
+  function buildCallOverlay(peer, statusText) {
+    var status = h("p", { class: "call-status" }, statusText);
+    var remoteVideo = h("video", { class: "call-remote", autoplay: true, playsinline: true });
+    var localVideo = h("video", { class: "call-local", autoplay: true, playsinline: true, muted: true });
+    var waiting = h("div", { class: "call-waiting" },
+      avatar(peer.name, peer.username, "avatar-lg", peer.has_avatar),
+      h("h2", {}, peer.name), status);
+    var muteBtn = h("button", { class: "call-btn", type: "button" }, "🎤 Silenciar");
+    var camBtn = h("button", { class: "call-btn", type: "button" }, "📷 Câmera");
+    var hangBtn = h("button", { class: "call-btn hangup", type: "button" }, "📞 Desligar");
+    var overlay = h("div", { class: "call-overlay", role: "dialog", "aria-label": "Videochamada com " + peer.name },
+      remoteVideo, waiting, localVideo,
+      h("div", { class: "call-controls" }, muteBtn, camBtn, hangBtn));
+    document.body.append(overlay);
+    return {
+      overlay: overlay, status: status, remoteVideo: remoteVideo,
+      localVideo: localVideo, waiting: waiting,
+      muteBtn: muteBtn, camBtn: camBtn, hangBtn: hangBtn
+    };
+  }
+
+  function wireCallControls(c) {
+    var ui = c.ui;
+    ui.hangBtn.addEventListener("click", function () { endCall(true, "Chamada encerrada."); });
+    ui.muteBtn.addEventListener("click", function () {
+      if (!c.localStream) return;
+      var track = c.localStream.getAudioTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      ui.muteBtn.textContent = track.enabled ? "🎤 Silenciar" : "🔇 Ativar som";
+      ui.muteBtn.classList.toggle("off", !track.enabled);
+    });
+    ui.camBtn.addEventListener("click", function () {
+      if (!c.localStream) return;
+      var track = c.localStream.getVideoTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      ui.camBtn.textContent = track.enabled ? "📷 Câmera" : "🚫 Câmera desligada";
+      ui.camBtn.classList.toggle("off", !track.enabled);
+    });
+  }
+
+  function createPeerConnection(c) {
+    var pc = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+    });
+    c.pc = pc;
+    c.localStream.getTracks().forEach(function (track) { pc.addTrack(track, c.localStream); });
+    pc.onicecandidate = function (event) {
+      if (event.candidate && call === c) {
+        sendSignal(c.peer.username, "ice", { candidate: event.candidate.toJSON() })
+          .catch(function () {});
+      }
+    };
+    pc.ontrack = function (event) {
+      if (event.streams && event.streams[0]) {
+        c.ui.remoteVideo.srcObject = event.streams[0];
+        c.ui.waiting.hidden = true;
+      }
+    };
+    pc.onconnectionstatechange = function () {
+      if (call !== c) return;
+      if (pc.connectionState === "connected") {
+        c.state = "connected";
+        clearTimeout(c.ringTimer);
+        c.ui.status.textContent = "Conectado";
+        c.ui.waiting.hidden = true;
+      } else if (pc.connectionState === "failed") {
+        endCall(true, "Não consegui conectar a chamada nesta rede. Tentem de novo, de preferência no Wi-Fi.");
+      } else if (pc.connectionState === "disconnected") {
+        c.ui.status.textContent = "Conexão instável…";
+      }
+    };
+    return pc;
+  }
+
+  function flushIce(c) {
+    var queue = c.pendingIce.splice(0);
+    queue.forEach(function (candidate) {
+      c.pc.addIceCandidate(candidate).catch(function () {});
+    });
+  }
+
+  function endCall(notifyPeer, message) {
+    var c = call;
+    if (!c) return;
+    call = null;
+    clearTimeout(c.ringTimer);
+    if (notifyPeer) {
+      var type = c.state === "ringing-in" ? "reject" : "hangup";
+      sendSignal(c.peer.username, type, null).catch(function () {});
+    }
+    if (c.localStream) c.localStream.getTracks().forEach(function (t) { t.stop(); });
+    if (c.pc) { try { c.pc.close(); } catch (e) {} }
+    if (c.ui && c.ui.overlay) c.ui.overlay.remove();
+    if (c.incomingEl) c.incomingEl.remove();
+    if (message) toast(message);
+  }
+
+  function startCall(peer) {
+    if (call) { toast("Você já está em uma chamada."); return; }
+    if (!window.RTCPeerConnection) { toast("Este navegador não suporta videochamada."); return; }
+    var c = {
+      peer: peer, role: "caller", state: "calling",
+      pc: null, localStream: null, pendingIce: [], ui: null, ringTimer: null
+    };
+    call = c;
+    c.ui = buildCallOverlay(peer, "Chamando…");
+    wireCallControls(c);
+    getMedia().then(function (stream) {
+      if (call !== c) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      c.localStream = stream;
+      c.ui.localVideo.srcObject = stream;
+      var pc = createPeerConnection(c);
+      return pc.createOffer().then(function (offer) {
+        return pc.setLocalDescription(offer).then(function () {
+          return sendSignal(peer.username, "offer", { sdp: pc.localDescription.toJSON() });
+        });
+      });
+    }).then(function () {
+      if (call !== c) return;
+      c.ringTimer = setTimeout(function () {
+        endCall(true, peer.name + " não atendeu.");
+      }, 45000);
+    }).catch(function (e) {
+      if (call === c) endCall(false, e.status ? e.message : mediaErrorMessage(e));
+    });
+  }
+
+  function showIncoming(signal) {
+    var peer = {
+      name: signal.from_name, username: signal.from_username,
+      has_avatar: signal.from_has_avatar
+    };
+    var c = {
+      peer: peer, role: "callee", state: "ringing-in",
+      pc: null, localStream: null, pendingIce: [], ui: null,
+      ringTimer: null, offer: signal.payload && signal.payload.sdp,
+      incomingEl: null
+    };
+    call = c;
+    var acceptBtn = h("button", { class: "btn call-accept", type: "button" }, "📹 Aceitar");
+    var rejectBtn = h("button", { class: "btn danger", type: "button" }, "Recusar");
+    c.incomingEl = h("div", { class: "incoming-call", role: "alertdialog", "aria-label": peer.name + " está ligando" },
+      avatar(peer.name, peer.username, null, peer.has_avatar),
+      h("div", { style: "flex:1;min-width:0" },
+        h("b", {}, peer.name),
+        h("span", {}, "está ligando por vídeo…")),
+      acceptBtn, rejectBtn);
+    document.body.append(c.incomingEl);
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+
+    c.ringTimer = setTimeout(function () {
+      endCall(true, "Chamada perdida de " + peer.name + ".");
+    }, 45000);
+
+    rejectBtn.addEventListener("click", function () { endCall(true, null); });
+    acceptBtn.addEventListener("click", function () {
+      acceptBtn.disabled = true;
+      clearTimeout(c.ringTimer);
+      c.state = "connecting";
+      c.incomingEl.remove();
+      c.incomingEl = null;
+      c.ui = buildCallOverlay(peer, "Conectando…");
+      wireCallControls(c);
+      getMedia().then(function (stream) {
+        if (call !== c) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        c.localStream = stream;
+        c.ui.localVideo.srcObject = stream;
+        var pc = createPeerConnection(c);
+        return pc.setRemoteDescription(c.offer).then(function () {
+          flushIce(c);
+          return pc.createAnswer();
+        }).then(function (answer) {
+          return pc.setLocalDescription(answer);
+        }).then(function () {
+          return sendSignal(peer.username, "answer", { sdp: pc.localDescription.toJSON() });
+        });
+      }).then(function () {
+        if (call !== c) return;
+        c.ringTimer = setTimeout(function () {
+          if (c.state !== "connected") {
+            endCall(true, "Não consegui conectar a chamada nesta rede.");
+          }
+        }, 45000);
+      }).catch(function (e) {
+        if (call === c) endCall(true, e.status ? e.message : mediaErrorMessage(e));
+      });
+    });
+  }
+
+  function handleSignal(signal) {
+    if (signal.type === "offer") {
+      if (call) {
+        // Já em chamada (ou tocando): recusa automaticamente.
+        sendSignal(signal.from_username, "reject", null).catch(function () {});
+        return;
+      }
+      showIncoming(signal);
+      return;
+    }
+    if (!call || signal.from_username !== call.peer.username) return;
+    if (signal.type === "answer" && call.role === "caller" && call.pc) {
+      call.state = "connecting";
+      call.ui.status.textContent = "Conectando…";
+      call.pc.setRemoteDescription(signal.payload.sdp).then(function () {
+        flushIce(call);
+      }).catch(function () {
+        endCall(true, "Não consegui conectar a chamada.");
+      });
+    } else if (signal.type === "ice" && signal.payload && signal.payload.candidate) {
+      var candidate = signal.payload.candidate;
+      if (call.pc && call.pc.remoteDescription) {
+        call.pc.addIceCandidate(candidate).catch(function () {});
+      } else {
+        call.pendingIce.push(candidate);
+      }
+    } else if (signal.type === "hangup") {
+      endCall(false, call.state === "ringing-in"
+        ? call.peer.name + " desligou."
+        : "Chamada encerrada por " + call.peer.name + ".");
+    } else if (signal.type === "reject") {
+      endCall(false, call.peer.name + " não pôde atender agora.");
+    }
+  }
+
+  function startSignalPolling() {
+    function poll() {
+      var path = "/calls/signals" + (lastSignalId === null ? "" : "?since=" + lastSignalId);
+      api(path, { allow401: true }).then(function (d) {
+        lastSignalId = d.last_id;
+        (d.signals || []).forEach(handleSignal);
+      }).catch(function () {}).then(function () {
+        setTimeout(poll, call ? 1200 : 3000);
+      });
+    }
+    poll();
+    window.addEventListener("beforeunload", function () {
+      if (!call) return;
+      var body = JSON.stringify({
+        to_username: call.peer.username,
+        type: call.state === "ringing-in" ? "reject" : "hangup",
+        payload: null
+      });
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon("/api/calls/signal",
+          new Blob([body], { type: "application/json" }));
+      }
+    });
   }
 
   // ---------- rotas ----------
@@ -988,6 +1355,7 @@
     if (me.is_admin) document.getElementById("admin-link").hidden = false;
     refreshBadges();
     setInterval(refreshBadges, 30000);
+    startSignalPolling();
     window.addEventListener("hashchange", route);
     route();
   }).catch(function () { window.location.replace("/entrar.html"); });

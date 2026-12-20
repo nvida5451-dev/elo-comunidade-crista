@@ -13,7 +13,8 @@ const pool = require("./pool");
 const MIGRATIONS = [
   "schema.sql",
   "002_community.sql",
-  "003_bible_community_safety.sql"
+  "003_bible_community_safety.sql",
+  "004_avatar_calls.sql"
 ];
 
 async function runFile(file) {

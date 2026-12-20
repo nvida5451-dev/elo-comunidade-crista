@@ -26,6 +26,7 @@ router.get("/notifications", wrap(async (req, res) => {
   const result = await pool.query(
     `SELECT n.id, n.type, n.post_id, n.group_id, n.read_at, n.created_at,
             a.name AS actor_name, a.username AS actor_username,
+            (a.avatar_data IS NOT NULL) AS actor_has_avatar,
             p.category AS post_category, LEFT(p.body, 120) AS post_snippet,
             g.name AS group_name
      FROM notifications n
@@ -66,7 +67,7 @@ router.post("/notifications/read", wrap(async (req, res) => {
 async function findOther(username) {
   if (!USERNAME_RE.test(username)) return null;
   const result = await pool.query(
-    `SELECT id, name, username, city, state, church_name,
+    `SELECT id, name, username, city, state, church_name, (avatar_data IS NOT NULL) AS has_avatar,
             (suspended_until IS NOT NULL AND suspended_until > NOW()) AS suspended
      FROM users WHERE username = $1`,
     [username]
@@ -91,7 +92,7 @@ async function relationship(meId, otherId) {
 
 router.get("/conversations", wrap(async (req, res) => {
   const result = await pool.query(
-    `SELECT u.id, u.name, u.username,
+    `SELECT u.id, u.name, u.username, (u.avatar_data IS NOT NULL) AS has_avatar,
             last.body AS last_body, last.created_at AS last_at,
             (last.sender_id = $1) AS last_mine,
             (SELECT COUNT(*) FROM messages m
@@ -146,7 +147,7 @@ router.get("/conversations/:username", wrap(async (req, res) => {
   );
 
   res.json({
-    user: { id: other.id, name: other.name, username: other.username },
+    user: { id: other.id, name: other.name, username: other.username, has_avatar: other.has_avatar },
     mutual: rel.mutual,
     can_send: rel.can_send && !other.suspended,
     messages: result.rows.reverse()
