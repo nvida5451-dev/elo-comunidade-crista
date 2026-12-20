@@ -1,4 +1,4 @@
-ELO v0.4.4 — assetlinks com 4 pacotes + versão no rodapé
+ELO v0.4.5 — assetlinks com 4 pacotes + versão no rodapé
 
 O QUE MUDOU
 - A rota /.well-known/assetlinks.json responde com o JSON embutido no
@@ -7,7 +7,7 @@ O QUE MUDOU
   login e mesmo se o banco estiver fora do ar. Testada localmente com
   banco propositalmente quebrado: HTTP 200, application/json, os dois
   pacotes do app e a impressão digital em MAIÚSCULAS.
-- Versão visível no rodapé: "ELO v0.4.4" na comunidade e "v0.4.4" na
+- Versão visível no rodapé: "ELO v0.4.5" na comunidade e "v0.4.5" na
   página inicial, para confirmar que a versão nova entrou no ar.
 - Inclui tudo da v0.4.0: seguidores/seguindo/publicações clicáveis,
   página Apoie o ELO e PWA (manifest, sw.js, ícones).
@@ -19,7 +19,7 @@ PARA SUBIR (mesmo jeito de antes)
 3. Clique em Commit changes e espere o deploy no Render.
 
 PARA CONFERIR DEPOIS DO DEPLOY
-- Rodapé do ELO mostrando v0.4.4 = versão nova no ar.
+- Rodapé do ELO mostrando v0.4.5 = versão nova no ar.
 - https://elo-comunidade-crista.onrender.com/.well-known/assetlinks.json
   mostrando o JSON dos dois pacotes.
 - Reinstale/atualize o app Android: a barra de endereço deve sumir.
