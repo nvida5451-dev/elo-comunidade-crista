@@ -47,7 +47,7 @@ const ASSETLINKS = [
     target: {
       namespace: "android_app",
       package_name: "app.onrender.comunidade_crista.twa",
-      sha256_cert_fingerprints: ["02:2A:1E:D9:FE:B0:E6:C9:82:6D:F9:9C:58:35:0B:77:89:A7:1A:D5:1F:14:2F:40:44:9F:91:D5:8C:02:78:C1"]
+      sha256_cert_fingerprints: ["02:2A:1E:D9:FE:B0:E6:C9:82:6D:F9:9C:58:35:0B:77:89:A7:1A:D5:1F:14:2F:40:44:9F:91:D5:8C:02:78:C1", "BD:75:2A:BF:E3:2F:F2:E4:56:24:ED:AD:14:AB:C3:67:F8:D6:1D:46:E5:36:06:2F:0F:34:D6:8F:EE:AF:54:8F"]
     }
   },
   {
@@ -55,7 +55,7 @@ const ASSETLINKS = [
     target: {
       namespace: "android_app",
       package_name: "com.onrender.comunidade_crista.twa",
-      sha256_cert_fingerprints: ["02:2A:1E:D9:FE:B0:E6:C9:82:6D:F9:9C:58:35:0B:77:89:A7:1A:D5:1F:14:2F:40:44:9F:91:D5:8C:02:78:C1"]
+      sha256_cert_fingerprints: ["02:2A:1E:D9:FE:B0:E6:C9:82:6D:F9:9C:58:35:0B:77:89:A7:1A:D5:1F:14:2F:40:44:9F:91:D5:8C:02:78:C1", "BD:75:2A:BF:E3:2F:F2:E4:56:24:ED:AD:14:AB:C3:67:F8:D6:1D:46:E5:36:06:2F:0F:34:D6:8F:EE:AF:54:8F"]
     }
   },
   {
@@ -63,7 +63,7 @@ const ASSETLINKS = [
     target: {
       namespace: "android_app",
       package_name: "com.onrender.elo_comunidade_crista.twa",
-      sha256_cert_fingerprints: ["02:2A:1E:D9:FE:B0:E6:C9:82:6D:F9:9C:58:35:0B:77:89:A7:1A:D5:1F:14:2F:40:44:9F:91:D5:8C:02:78:C1"]
+      sha256_cert_fingerprints: ["02:2A:1E:D9:FE:B0:E6:C9:82:6D:F9:9C:58:35:0B:77:89:A7:1A:D5:1F:14:2F:40:44:9F:91:D5:8C:02:78:C1", "BD:75:2A:BF:E3:2F:F2:E4:56:24:ED:AD:14:AB:C3:67:F8:D6:1D:46:E5:36:06:2F:0F:34:D6:8F:EE:AF:54:8F"]
     }
   },
   {
@@ -71,12 +71,12 @@ const ASSETLINKS = [
     target: {
       namespace: "android_app",
       package_name: "app.onrender.elo_comunidade_crista.twa",
-      sha256_cert_fingerprints: ["02:2A:1E:D9:FE:B0:E6:C9:82:6D:F9:9C:58:35:0B:77:89:A7:1A:D5:1F:14:2F:40:44:9F:91:D5:8C:02:78:C1"]
+      sha256_cert_fingerprints: ["02:2A:1E:D9:FE:B0:E6:C9:82:6D:F9:9C:58:35:0B:77:89:A7:1A:D5:1F:14:2F:40:44:9F:91:D5:8C:02:78:C1", "BD:75:2A:BF:E3:2F:F2:E4:56:24:ED:AD:14:AB:C3:67:F8:D6:1D:46:E5:36:06:2F:0F:34:D6:8F:EE:AF:54:8F"]
     }
   }
 ];
 app.get("/.well-known/assetlinks.json", (_req, res) => {
-  res.set("Cache-Control", "public, max-age=3600");
+  res.set("Cache-Control", "no-store");
   res.type("application/json").status(200).send(JSON.stringify(ASSETLINKS));
 });
 
