@@ -1,77 +1,25 @@
-ELO v0.4.9 — baixar o aplicativo, Pix com QR Code, Reels e Fotos
+ELO v0.4.10 — menu de baixo corrigido (5 itens)
 
 O QUE MUDOU
-1. BAIXAR O APLICATIVO
-   - Botão "📱 Baixar o aplicativo" na página inicial e no rodapé da
-     comunidade, baixando o elo-app.apk assinado que vai dentro do
-     site (downloads/elo-app.apk).
-   - Dentro do aplicativo já instalado o botão some sozinho.
-
-2. PIX NO APOIO
-   - A página 💛 Apoie o ELO mostra a chave Pix oficial, com botão
-     "Copiar chave" (mostra "Chave copiada!") e QR Code Pix para
-     escanear no aplicativo do banco, sem valor fixo: quem doa escolhe
-     quanto. Confira o recebedor antes de confirmar no banco.
-   - Se um dia a chave mudar, dá para trocar pela variável
-     APOIO_PIX_CHAVE no Render, sem mexer no código.
-
-3. REELS (vídeo) E FOTOS — REGRA DE MODERAÇÃO ÚNICA
-   - 🎬 Reels: vídeos em tela cheia, um por vez, com curtir e
-     denunciar. Categorias: Divulgação, Comercial e Conteúdo Cristão.
-     Só conta comercial ou verificada posta vídeo (até 60 segundos
-     e 20 MB); usuário comum só assiste.
-   - 📷 Fotos (novo): aba com posts de foto, legenda, curtir,
-     comentar e denunciar, igual ao Instagram. QUALQUER usuário pode
-     postar foto (a foto é reduzida no aparelho; limite de 5 MB).
-   - Você NÃO precisa aprovar tudo para sempre. O selo de CONFIÁVEL é
-     um só por conta e vale para foto e vídeo juntos:
-     * Conta nova: só os 3 primeiros posts (foto ou vídeo, somados)
-       ficam pendentes para a sua aprovação.
-     * Depois de 3 aprovados, a conta vira confiável e publica direto
-       nos dois formatos.
-     * Qualquer pessoa pode denunciar. Post de conta NÃO confiável
-       sai do feed com 1 denúncia e vai para a sua fila (sem apagar).
-       Post de conta confiável precisa de 3 denúncias de pessoas
-       diferentes para sair do feed e ir para a fila (sem apagar).
-     * Se você REPROVAR ou EXCLUIR um post denunciado, a conta perde
-       o confiável e volta para os 3 posts de aprovação.
-     * Se aprovar/devolver um denunciado, ele volta ao feed e só
-       denúncias novas contam para derrubar outra vez.
-   - SUA TELA DE MODERAÇÃO: foto e vídeo ficam na MESMA fila (na aba
-     Reels ou na aba Fotos, seção "🛡️ Moderação"). Em cada post:
-     * ✅ Aprovar / devolver pro feed
-     * 🗑️ Excluir definitivo (apaga de vez, post e arquivo)
-     * ❌ Reprovar (nos denunciados, tira a confiança da conta)
-     * 🚫 Bloquear a conta de postar (não posta mais foto nem vídeo;
-       continua assistindo e comentando; dá para desbloquear ali ou
-       na busca de contas da mesma tela)
-     Na mesma tela você marca conta Comercial/Verificada (Reels) e
-     bloqueia/desbloqueia de postar.
-   - ATENÇÃO AO ESPAÇO: vídeos e fotos ficam guardados no banco de
-     dados (plano gratuito). Poucos arquivos cabem bem; se crescer
-     muito, um dia será preciso migrar para armazenamento de
-     arquivos. Acompanhe o tamanho do banco no Render.
+- A barrinha de baixo agora tem SÓ 5 itens, numa fileira só:
+  Início, Reels, Fotos, Mensagens e Perfil.
+- Bíblia, Grupos e Pessoas foram para uma fileira visível no topo,
+  logo abaixo do cabeçalho. Nada sumiu do app.
+- O item da tela atual fica marcado nas duas fileiras.
+- Todo o resto igual: download do aplicativo, Pix com QR Code,
+  Reels, Fotos e a regra de moderação/confiança.
 
 PARA SUBIR (mesmo jeito de antes)
 1. Extraia este zip numa pasta vazia.
 2. No GitHub (nvida5451-dev/elo-comunidade-crista):
    Add file > Upload files, arraste a pasta elo-starter INTEIRA.
 3. Clique em Commit changes e espere o deploy no Render.
-   As migrações rodam sozinhas na subida.
 
-PARA TESTAR DEPOIS DO DEPLOY
-- Rodapé mostrando v0.4.9 = versão nova no ar.
-- No navegador do celular: botão "📱 Baixar o aplicativo" aparece e
-  baixa o elo-app.apk. Dentro do aplicativo instalado, o botão some.
-- 💛 Apoie o ELO: chave Pix visível, botão copia com confirmação e
-  QR Code na tela. Teste escanear com o app do seu banco (sem
-  confirmar pagamento) e confira se o recebedor aparece certo.
-- 📷 Fotos: poste uma foto com uma conta comum; ela fica pendente.
-  Aprove na fila e veja no feed. Curta e comente.
-- Confiança somada: aprove 2 fotos + 1 vídeo da mesma conta; o
-  próximo post dela (foto ou vídeo) já publica direto.
-- Denúncia: post de conta não confiável some do feed com 1 denúncia;
-  post de conta confiável só some na 3ª denúncia de pessoas
-  diferentes. Reprove um denunciado e confira que a conta volta a
-  precisar de aprovação. Teste também Excluir definitivo e Bloquear
-  a conta de postar (e desbloquear).
+PARA CONFERIR NO CELULAR
+- Rodapé mostrando v0.4.10.
+- Embaixo: 5 itens numa fileira só, sem corte e sem segunda fileira.
+- Toque em cada um: Início, Reels, Fotos, Mensagens, Perfil.
+- No topo, abaixo do cabeçalho: Bíblia, Grupos e Pessoas — toque nos
+  três e confira que cada tela abre e o item fica marcado.
+- Se o navegador mostrar o menu antigo, feche e reabra o ELO depois
+  do deploy (cache).

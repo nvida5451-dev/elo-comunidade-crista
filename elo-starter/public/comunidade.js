@@ -2063,7 +2063,7 @@
     if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
     var tab = { home: "home", biblia: "biblia", grupos: "grupos", grupo: "grupos", pessoas: "pessoas", mensagens: "mensagens", perfil: "perfil", u: "perfil", conta: "perfil", apoie: "perfil", reels: "reels", fotos: "fotos", notificacoes: "home", post: "home" }[page] || "home";
     if (page === "u" && decodeURIComponent(parts[1] || "") !== me.username) tab = "pessoas";
-    document.querySelectorAll(".tabs a").forEach(function (a) {
+    document.querySelectorAll(".tabs a, .top-tabs a").forEach(function (a) {
       a.classList.toggle("active", a.dataset.tab === tab);
       if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
