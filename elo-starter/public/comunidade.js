@@ -808,6 +808,104 @@
     return btn;
   }
 
+  // Linha de pessoa reutilizável (listas de seguidores/seguindo).
+  function personRow(u, onNavigate) {
+    var nameLink = h("a", { href: "#/u/" + u.username }, u.name);
+    if (onNavigate) nameLink.addEventListener("click", onNavigate);
+    return h("div", { class: "card person" }, avatar(u.name, u.username, null, u.has_avatar),
+      h("div", { class: "person-info" }, nameLink,
+        h("span", {}, "@" + u.username + (u.follows_me && !u.is_me ? " · segue você" : "")),
+        place(u) ? h("span", {}, place(u)) : null),
+      u.is_me ? h("span", { class: "muted", style: "font-size:13px" }, "você") : followButton(u));
+  }
+
+  function showFollowList(u, kind) {
+    var title = kind === "followers" ? "Seguidores" : "Seguindo";
+    modal(title + " · " + u.name, function (close) {
+      var box = h("div", { class: "follow-list" }, h("p", { class: "empty" }, "Carregando…"));
+      api("/users/" + encodeURIComponent(u.username) + "/" + kind).then(function (d) {
+        box.replaceChildren();
+        if (!d.users.length) {
+          box.append(h("p", { class: "empty" }, kind === "followers"
+            ? (u.is_me ? "Ainda ninguém segue você. Convide amigos da igreja para o ELO! 🙏"
+                       : "Ainda ninguém segue " + u.name + ".")
+            : (u.is_me ? "Você ainda não segue ninguém. Encontre pessoas na aba Pessoas."
+                       : u.name + " ainda não segue ninguém.")));
+          return;
+        }
+        d.users.forEach(function (person) { box.append(personRow(person, close)); });
+      }).catch(function (e) {
+        box.replaceChildren(h("p", { class: "error-text" }, e.message));
+      });
+      return h("div", {}, box,
+        h("div", { class: "modal-actions" },
+          h("button", { class: "btn ghost", type: "button", onclick: close }, "Fechar")));
+    });
+  }
+
+  // ---------- Apoio voluntário ----------
+
+  function renderApoie() {
+    var box = h("div", {});
+    view.append(h("h1", { class: "view-title" }, "💛 Apoie o ELO"), box);
+    box.append(h("section", { class: "card apoio-card" },
+      h("p", {}, "O ELO é mantido com carinho para a comunidade se encontrar em torno da Palavra. ",
+        "Se o projeto tem abençoado você ou a sua igreja, pode contribuir com ", h("b", {}, "qualquer valor"),
+        ", de forma totalmente ", h("b", {}, "voluntária"), "."),
+      h("p", { class: "muted" }, "A contribuição ajuda a pagar o servidor e o envio de e-mails que mantêm o ELO no ar. ",
+        "Não é mensalidade, não desbloqueia nada e não promete benefício espiritual ou material — ",
+        "é só uma forma de cuidar junto de um espaço que é de todos. Quem não pode contribuir continua igualmente bem-vindo. 🙏")));
+    var actionBox = h("div", {});
+    box.append(actionBox);
+    return api("/apoio").then(function (d) {
+      if (!d.pix_chave && !d.link) {
+        actionBox.append(h("section", { class: "card" },
+          h("p", { class: "empty" }, "O apoio voluntário ainda está sendo preparado. ",
+            "Em breve esta página vai mostrar a chave Pix oficial do ELO. ",
+            "Desconfie de qualquer pedido de dinheiro em nome do ELO fora daqui.")));
+        return;
+      }
+      var card = h("section", { class: "card apoio-card" },
+        h("h2", { style: "margin:0 0 10px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Como contribuir"));
+      if (d.pix_chave) {
+        var keyEl = h("code", { class: "pix-key" }, d.pix_chave);
+        var copyBtn = h("button", { class: "btn", type: "button" }, "Copiar chave Pix");
+        copyBtn.addEventListener("click", function () {
+          function done() { toast("Chave Pix copiada! 💛"); }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(d.pix_chave).then(done).catch(function () {
+              toast("Não consegui copiar. Toque e segure na chave para copiar.");
+            });
+          } else {
+            var ta = h("textarea", { style: "position:fixed;opacity:0" });
+            ta.value = d.pix_chave;
+            document.body.append(ta); ta.select();
+            try { document.execCommand("copy"); done(); }
+            catch (e) { toast("Não consegui copiar. Toque e segure na chave para copiar."); }
+            ta.remove();
+          }
+        });
+        card.append(
+          h("p", { class: "muted", style: "margin:0 0 8px" },
+            "Copie a chave Pix oficial do ELO e contribua pelo aplicativo do seu banco, com o valor que couber para você:"),
+          keyEl,
+          h("div", { class: "profile-actions" }, copyBtn));
+      }
+      if (d.link) {
+        card.append(h("div", { class: "profile-actions" },
+          h("a", { class: "btn", href: d.link, target: "_blank", rel: "noopener noreferrer",
+                   style: "display:inline-flex;align-items:center" }, "Contribuir pelo link oficial ↗")));
+      }
+      card.append(h("p", { class: "muted", style: "font-size:13px;margin:12px 0 0" },
+        "Confira o nome de quem recebe antes de confirmar no banco. ",
+        "A contribuição é voluntária e feita fora do ELO, direto no seu banco; ",
+        "o ELO não processa pagamentos nem guarda dados do seu cartão ou da sua conta."));
+      actionBox.append(card);
+    }).catch(function (e) {
+      actionBox.append(h("p", { class: "error-text" }, e.message));
+    });
+  }
+
   function renderPeople() {
     var results = h("div", {});
     var search = h("input", { class: "searchbox", type: "search", placeholder: "Buscar por nome, usuário, cidade ou igreja…", "aria-label": "Buscar pessoas" });
@@ -872,9 +970,20 @@
         u.bio ? h("p", { class: "profile-bio" }, u.bio) : null,
         place(u) ? h("p", { class: "profile-facts" }, place(u)) : null,
         h("div", { class: "stats" },
-          h("div", {}, h("b", {}, u.posts), "publicações"),
-          h("div", {}, followersEl, "seguidores"),
-          h("div", {}, h("b", {}, u.following), "seguindo")),
+          h("button", { class: "stat", type: "button",
+              "aria-label": "Ver publicações de " + u.name,
+              onclick: function () {
+                var feed = document.getElementById("profile-posts");
+                if (feed) feed.scrollIntoView({ behavior: "smooth", block: "start" });
+              } }, h("b", {}, u.posts), "publicações"),
+          h("button", { class: "stat", type: "button",
+              "aria-label": "Ver quem segue " + u.name,
+              onclick: function () { showFollowList(u, "followers"); } },
+            followersEl, "seguidores"),
+          h("button", { class: "stat", type: "button",
+              "aria-label": "Ver quem " + u.name + " segue",
+              onclick: function () { showFollowList(u, "following"); } },
+            h("b", {}, u.following), "seguindo")),
         actions));
       if (u.is_blocked) {
         view.append(h("p", { class: "empty" }, "Você bloqueou esta pessoa. Desbloqueie para ver o perfil novamente."));
@@ -885,7 +994,9 @@
               ? "Siga de volta para vocês poderem conversar no privado."
               : "Sigam-se mutuamente para conversar no privado."));
         }
-        view.append(feedList({ author: u.username }, u.is_me ? "Você ainda não publicou nada." : "Nenhuma publicação ainda.").el);
+        var profileFeed = feedList({ author: u.username }, u.is_me ? "Você ainda não publicou nada." : "Nenhuma publicação ainda.");
+        profileFeed.el.id = "profile-posts";
+        view.append(profileFeed.el);
       }
     });
   }
@@ -1320,7 +1431,7 @@
     var parts = window.location.hash.replace(/^#\/?/, "").split("/");
     var page = parts[0] || "home";
     if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
-    var tab = { home: "home", biblia: "biblia", grupos: "grupos", grupo: "grupos", pessoas: "pessoas", mensagens: "mensagens", perfil: "perfil", u: "perfil", conta: "perfil", notificacoes: "home", post: "home" }[page] || "home";
+    var tab = { home: "home", biblia: "biblia", grupos: "grupos", grupo: "grupos", pessoas: "pessoas", mensagens: "mensagens", perfil: "perfil", u: "perfil", conta: "perfil", apoie: "perfil", notificacoes: "home", post: "home" }[page] || "home";
     if (page === "u" && decodeURIComponent(parts[1] || "") !== me.username) tab = "pessoas";
     document.querySelectorAll(".tabs a").forEach(function (a) {
       a.classList.toggle("active", a.dataset.tab === tab);
@@ -1344,6 +1455,7 @@
       case "perfil": window.location.replace("#/u/" + me.username); return;
       case "u": job = renderProfile(decodeURIComponent(parts[1] || "")); break;
       case "conta": job = renderAccount(); break;
+      case "apoie": job = renderApoie(); break;
       default: job = renderHome();
     }
     job.catch(function (e) {

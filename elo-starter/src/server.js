@@ -15,6 +15,7 @@ const adminRouter = require("./routes/admin");
 const bibleRouter = require("./routes/bible");
 const socialRouter = require("./routes/social");
 const callsRouter = require("./routes/calls");
+const apoioRouter = require("./routes/apoio");
 const { requireAuthPage, requireAdminPage, sameOriginOnly } = require("./middleware/auth");
 
 const app = express();
@@ -70,6 +71,7 @@ app.use("/api", adminRouter);
 app.use("/api", bibleRouter);
 app.use("/api", socialRouter);
 app.use("/api", callsRouter);
+app.use("/api", apoioRouter);
 
 // Página só para quem está logado (fica fora de /public de propósito).
 app.get("/comunidade", requireAuthPage, (_req, res) => {
@@ -83,7 +85,18 @@ app.get("/admin", requireAdminPage, (_req, res) => {
   res.sendFile(path.join(__dirname, "..", "views", "admin.html"));
 });
 
-app.use(express.static(path.join(__dirname, "..", "public")));
+app.use(express.static(path.join(__dirname, "..", "public"), {
+  setHeaders(res, filePath) {
+    if (filePath.endsWith("sw.js")) {
+      // Service worker sempre fresco, para atualizações chegarem rápido.
+      res.set("Cache-Control", "no-cache");
+      res.set("Service-Worker-Allowed", "/");
+    }
+    if (filePath.endsWith("manifest.json")) {
+      res.set("Content-Type", "application/manifest+json; charset=utf-8");
+    }
+  }
+}));
 
 app.use((req, res) => {
   if (req.path.startsWith("/api/")) {

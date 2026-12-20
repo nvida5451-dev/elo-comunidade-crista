@@ -79,6 +79,46 @@ router.get("/users/:username", wrap(async (req, res) => {
   res.json({ user });
 }));
 
+// Seguidores / seguindo de uma pessoa. Mesmas regras do perfil:
+// bloqueado não vê nem aparece; conta suspensa fica fora da lista.
+async function listFollows(req, res, kind) {
+  const username = String(req.params.username).toLowerCase();
+  if (!USERNAME_RE.test(username)) return res.status(404).json({ error: "Pessoa não encontrada." });
+  const target = await pool.query(
+    `SELECT u.id,
+            (u.suspended_until IS NOT NULL AND u.suspended_until > NOW()) AS suspended,
+            EXISTS (SELECT 1 FROM blocks b
+                     WHERE (b.blocker_id = $2 AND b.blocked_id = u.id)
+                        OR (b.blocker_id = u.id AND b.blocked_id = $2)) AS blocked
+     FROM users u WHERE u.username = $1`,
+    [username, req.user.id]
+  );
+  const person = target.rows[0];
+  const isMe = person && String(person.id) === String(req.user.id);
+  if (!person || (!isMe && (person.blocked || person.suspended))) {
+    return res.status(404).json({ error: "Pessoa não encontrada." });
+  }
+  const join = kind === "followers"
+    ? "f.follower_id = u.id AND f.followed_id = $2"
+    : "f.followed_id = u.id AND f.follower_id = $2";
+  const result = await pool.query(
+    `SELECT u.id, u.name, u.username, u.city, u.state, u.church_name,
+            (u.avatar_data IS NOT NULL) AS has_avatar,
+            (u.id = $1) AS is_me,
+            EXISTS (SELECT 1 FROM follows x WHERE x.follower_id = $1 AND x.followed_id = u.id) AS is_following,
+            EXISTS (SELECT 1 FROM follows x WHERE x.follower_id = u.id AND x.followed_id = $1) AS follows_me
+     FROM follows f
+     JOIN users u ON ${join}
+     WHERE ${NOT_BLOCKED} AND ${NOT_SUSPENDED}
+     ORDER BY f.created_at DESC, u.name ASC
+     LIMIT 100`,
+    [req.user.id, person.id]
+  );
+  res.json({ users: result.rows });
+}
+router.get("/users/:username/followers", wrap((req, res) => listFollows(req, res, "followers")));
+router.get("/users/:username/following", wrap((req, res) => listFollows(req, res, "following")));
+
 router.post("/users/:username/follow", wrap(async (req, res) => {
   const target = await pool.query(
     `SELECT id, (suspended_until IS NOT NULL AND suspended_until > NOW()) AS suspended

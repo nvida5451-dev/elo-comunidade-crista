@@ -7,12 +7,14 @@ Rede social evangélica para conversar sobre a Bíblia, formar grupos e fazer am
 - **Bíblia:** aba própria com versículo do dia, leitura por livro/capítulo em 3 traduções de domínio público/licença livre (Almeida 1911, Bíblia Livre e Open Nova Bíblia Viva, via bible-api.com com cache no servidor), estudos por tema e botão para conversar sobre o capítulo.
 - **Publicações:** categorias (reflexão, pergunta bíblica, testemunho, pedido de oração, pedido de ajuda) com filtro no feed, referência bíblica opcional, comentários, "Amém"/"Estou orando" e marcação de **pedido de oração respondido** (avisa quem orou junto).
 - **Grupos:** criar, entrar, sair, publicar no grupo e apagar (quem criou).
-- **Pessoas:** buscar por nome, cidade ou igreja, seguir, ver perfil, aba "Seguindo" e **bloquear** (some com a pessoa dos dois lados e impede mensagens).
+- **Pessoas:** buscar por nome, cidade ou igreja, seguir, ver perfil, aba "Seguindo" e **bloquear** (some com a pessoa dos dois lados e impede mensagens). No perfil, **publicações/seguidores/seguindo são clicáveis** e mostram as listas (bloqueados e suspensos ficam fora).
 - **Mensagens diretas:** só entre quem se segue **mutuamente**, com denunciar mensagem e bloquear.
 - **Foto de perfil:** enviar/trocar/remover em *Minha conta* (a imagem é reduzida no navegador para no máximo 512×512 e guardada no banco).
 - **Videochamada 1:1:** botão na conversa e no perfil de quem se segue mutuamente. WebRTC direto entre os aparelhos (STUN público, sem TURN — em algumas redes pode não conectar), sinalização por polling no banco, **sem gravação** e sem chamada em grupo.
 - **Notificações:** comentário, "Amém"/oração, novo seguidor, mensagem, pedido respondido e entrada no seu grupo, com selo de não lidas.
 - **Moderação:** denunciar publicação, comentário, perfil, grupo e mensagem; painel `/admin` para esconder conteúdo, apagar grupo, **suspender contas** (7/30/90 dias ou permanente) e reativar.
+- **Apoio voluntário:** página “💛 Apoie o ELO” (`#/apoie`) com contribuição voluntária de qualquer valor para manter o servidor e os e-mails. Nada é processado dentro do app: a página só mostra a chave Pix (`APOIO_PIX_CHAVE`) e/ou o link externo (`APOIO_LINK`) configurados nas variáveis de ambiente do Render. Sem configuração, ela avisa que o apoio está sendo preparado.
+- **PWA:** instalável na tela inicial do celular (`manifest.json`, `sw.js`, ícones 192/512). O service worker cacheia só arquivos estáticos públicos — nunca `/api` nem páginas com dados pessoais.
 - **Páginas legais:** Termos de Uso, Política de Privacidade (modelos) e Diretrizes da Comunidade.
 
 ## Requisitos
@@ -73,7 +75,7 @@ O que dependia de código já foi feito (confirmação de e-mail, bloqueio, den�
 ## Próximos passos sugeridos
 1. **Descoberta de pessoas** — interesses/ministérios no perfil (louvor, jovens, estudo, oração…), filtro por cidade/UF e sugestões de pessoas da mesma cidade/igreja/interesse.
 2. **Grupos mais completos** — categorias, grupos privados, editar grupo, moderadores e remoção de membros.
-3. **Depois:** eventos/encontros (online e presenciais), salvar publicações, busca em publicações, plano de leitura bíblica, perfil privado (a coluna `profile_visibility` existe no banco, mas ainda não é usada) e transformar o site em app instalável (PWA) com notificações push.
+3. **Depois:** eventos/encontros (online e presenciais), salvar publicações, busca em publicações, plano de leitura bíblica, perfil privado (a coluna `profile_visibility` existe no banco, mas ainda não é usada) e notificações push no app instalável (o PWA básico já existe).
 
 ## Segurança (resumo)
 Senhas com bcrypt; sessão em cookie `HttpOnly` guardada no PostgreSQL; confirmação de e-mail com código guardado só como hash; limite de tentativas em login, cadastro, recuperação de senha, publicações e mensagens; mensagens privadas só entre quem se segue mutuamente; bloqueio mútuo de visibilidade; verificação de origem contra CSRF; conteúdo de usuários sempre exibido como texto (sem HTML); consultas SQL parametrizadas; cabeçalhos de segurança via Helmet.

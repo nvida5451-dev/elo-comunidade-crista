@@ -1,10 +1,16 @@
-ELO v0.3.1 — correção da foto de perfil
+ELO v0.4.0 — seguidores clicáveis, Apoie o ELO e app instalável (PWA)
 
 O QUE MUDOU
-- Corrigida a leitura da imagem da foto de perfil: a política de
-  segurança do site bloqueava a leitura da foto no aparelho
-  ("Não consegui ler essa imagem"), e agora a foto é lida de um jeito
-  que funciona no Android. Videochamada e o resto seguem iguais à v0.3.0.
+1. No perfil, os números agora são clicáveis:
+   - "seguidores" mostra quem segue a pessoa;
+   - "seguindo" mostra quem ela segue;
+   - "publicações" rola até as publicações dela.
+   Tocar numa pessoa da lista abre o perfil dela.
+2. Nova página "💛 Apoie o ELO" (botão no rodapé da comunidade):
+   contribuição voluntária, de qualquer valor, para manter o ELO
+   no ar. Veja abaixo como ativar a sua chave Pix.
+3. O ELO virou aplicativo instalável (PWA): dá para colocar na tela
+   inicial do celular com ícone próprio, abrindo em tela cheia.
 
 PARA SUBIR (mesmo jeito de antes)
 1. Extraia este zip numa pasta vazia.
@@ -12,10 +18,30 @@ PARA SUBIR (mesmo jeito de antes)
    Add file > Upload files, arraste a pasta elo-starter INTEIRA
    (não os arquivos de dentro, nem o zip fechado).
 3. Clique em Commit changes e espere o deploy no Render.
-   Não precisa mexer em banco nem em variáveis.
+   Não precisa mexer no banco.
 
-PARA TESTAR
-- ELO > Minha conta > Adicionar foto > escolha uma foto da galeria.
-  Ela deve aparecer na prévia, no seu perfil e nas publicações.
-- Se o navegador mostrar a versão antiga, feche e reabra a página
-  do ELO depois do deploy terminar.
+COMO ATIVAR O "APOIE O ELO" (sua chave Pix)
+A página já existe, mas só mostra a chave depois que você configurar:
+1. No Render, abra o serviço do ELO > Environment.
+2. Adicione a variável:
+     APOIO_PIX_CHAVE = a sua chave Pix (a que recebe as contribuições)
+   Se quiser, adicione também:
+     APOIO_LINK = link externo de contribuição (começando com https://)
+3. Salve e espere o Render reiniciar.
+IMPORTANTE: a chave Pix vai SÓ no Render. Não coloque no GitHub
+e não precisa mandar para ninguém pela conversa.
+Enquanto não configurar, a página avisa honestamente que o apoio
+ainda está sendo preparado.
+
+COMO TESTAR
+- Seguidores: abra seu perfil e toque em "seguidores", "seguindo"
+  e "publicações".
+- Apoie: toque em "💛 Apoie o ELO" no rodapé da comunidade.
+  Depois de configurar a chave, confira se ela aparece certinha
+  e se o botão "Copiar chave Pix" funciona.
+- Instalar no Android: abra o ELO no Chrome do celular, toque nos
+  três pontinhos (⋮) e escolha "Instalar app" ou
+  "Adicionar à tela inicial". O ícone do ELO aparece junto dos
+  outros aplicativos e abre em tela cheia.
+  Se a opção não aparecer de primeira, feche e reabra o site
+  depois do deploy terminar.

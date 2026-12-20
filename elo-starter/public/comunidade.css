@@ -176,3 +176,20 @@ dialog.modal::backdrop{background:#0b1a2b99}
 .call-btn{height:48px;padding:0 18px;border-radius:99px;border:1.5px solid #ffffff66;background:#ffffff1f;color:#fff;font:700 14px "DM Sans",sans-serif;cursor:pointer}
 .call-btn.off{background:#b3372f;border-color:#b3372f}
 .call-btn.hangup{background:#b3372f;border-color:#b3372f}
+
+/* Estatísticas clicáveis do perfil */
+.stats .stat{background:none;border:0;padding:4px 6px;margin:-4px -6px;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:8px}
+.stats .stat:hover{background:#142a430d}
+.stats .stat:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+.follow-list{max-height:55vh;overflow:auto}
+.follow-list .person{box-shadow:none;margin-bottom:8px;padding:10px 12px}
+
+/* Apoio voluntário */
+.apoio-card p{line-height:1.65;margin:0 0 12px}
+.apoio-card p:last-child{margin-bottom:0}
+.pix-key{display:block;word-break:break-all;background:#f3f0e8;border:1.5px dashed #c9b98a;border-radius:10px;padding:12px 14px;font:600 14px "DM Sans",sans-serif;color:var(--navy)}
+.app-footer{max-width:680px;margin:0 auto;padding:0 16px 120px;text-align:center}
+.app-footer a{display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--navy);border:1.5px solid #d5dce6;background:#fff;border-radius:99px;padding:9px 18px;font-size:14px}
+.app-footer a:hover{border-color:var(--gold)}
+.app-footer p{font-size:12.5px;color:var(--muted);margin:10px 0 0}
+@media (min-width:860px){.app-footer{padding-bottom:40px}}
