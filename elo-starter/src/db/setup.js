@@ -1,6 +1,6 @@
 const fs = require("fs");
 const path = require("path");
-const { pool } = require("./pool");
+const pool = require("./pool");
 
 const files = [
   "schema.sql",
