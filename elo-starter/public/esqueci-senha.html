@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142A43">
+  <title>Esqueci minha senha | ELO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body class="auth-page">
+  <div class="auth-shell">
+    <aside class="auth-aside">
+      <a class="brand" href="/" aria-label="ELO início"><span class="brand-mark">E</span><span>ELO</span></a>
+      <div class="aside-verse"><blockquote>“Lançando sobre ele toda a vossa ansiedade, porque ele tem cuidado de vós.”</blockquote><cite>1 Pedro 5:7</cite></div>
+      <div class="aside-foot">Uma comunidade para crescer juntos na fé.</div>
+    </aside>
+    <main class="auth-main">
+      <div class="auth-card">
+        <a class="brand mobile-brand" href="/" aria-label="ELO início"><span class="brand-mark">E</span><span>ELO</span></a>
+        <h1>Esqueceu a senha?</h1>
+        <p class="lead">Digite seu e-mail e enviaremos um link para criar uma nova senha.</p>
+        <form id="forgot-form" data-auth="forgot" novalidate>
+          <div class="form-alert" role="alert" id="form-alert"></div>
+          <div class="field">
+            <label for="email">E-mail</label>
+            <input id="email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required>
+            <p class="field-error" data-error-for="email"></p>
+          </div>
+          <button class="submit" type="submit">Enviar link</button>
+        </form>
+        <div class="form-notice show" id="sent" hidden></div>
+        <p class="auth-switch"><a href="/entrar.html">Voltar para entrar</a></p>
+      </div>
+    </main>
+  </div>
+  <script src="/auth.js"></script>
+</body>
+</html>

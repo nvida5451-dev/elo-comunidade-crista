@@ -1,0 +1,25 @@
+{
+  "name": "elo-comunidade-crista",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Rede social cristã ELO — Bíblia, grupos, oração, mensagens e comunidade",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "connect-pg-simple": "^10.0.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.7.6",
+    "express-session": "^1.19.0",
+    "helmet": "^8.0.0",
+    "nodemailer": "^10.6.7",
+    "pg": "^8.13.1"
+  }
+}

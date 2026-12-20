@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142A43">
+  <title>Criar conta | ELO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body class="auth-page">
+  <div class="auth-shell">
+    <aside class="auth-aside">
+      <a class="brand" href="/" aria-label="ELO início"><span class="brand-mark">E</span><span>ELO</span></a>
+      <div class="aside-verse">
+        <blockquote>“Porque, onde estiverem dois ou três reunidos em meu nome, ali estou no meio deles.”</blockquote>
+        <cite>Mateus 18:20</cite>
+      </div>
+      <div class="aside-foot">Uma comunidade para crescer juntos na fé.</div>
+    </aside>
+    <main class="auth-main">
+      <div class="auth-card">
+        <a class="brand mobile-brand" href="/" aria-label="ELO início"><span class="brand-mark">E</span><span>ELO</span></a>
+        <h1>Faça parte do ELO.</h1>
+        <p class="lead">Crie sua conta para conversar, estudar a Bíblia e fazer novas amizades.</p>
+
+        <form id="register-form" data-auth="register" novalidate>
+          <div class="form-alert" role="alert" id="form-alert"></div>
+
+          <div class="field">
+            <label for="name">Seu nome</label>
+            <input id="name" name="name" type="text" autocomplete="name" maxlength="80" required>
+            <p class="field-error" data-error-for="name"></p>
+          </div>
+
+          <div class="field">
+            <label for="username">Nome de usuário</label>
+            <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="31" required>
+            <p class="hint">Letras minúsculas, números e _. É como as pessoas vão te encontrar.</p>
+            <p class="field-error" data-error-for="username"></p>
+          </div>
+
+          <div class="field">
+            <label for="email">E-mail</label>
+            <input id="email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" required>
+            <p class="field-error" data-error-for="email"></p>
+          </div>
+
+          <div class="field">
+            <label for="password">Senha</label>
+            <div class="input-wrap has-toggle">
+              <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+              <button type="button" class="toggle-pass" data-toggle="password" aria-label="Mostrar senha">Mostrar</button>
+            </div>
+            <p class="hint">Pelo menos 8 caracteres.</p>
+            <p class="field-error" data-error-for="password"></p>
+          </div>
+
+          <fieldset class="optional">
+            <legend>Sobre você <span class="opt" style="font-weight:400;color:#657487">(opcional)</span></legend>
+            <div class="field">
+              <div class="row-2">
+                <div>
+                  <label for="city">Cidade</label>
+                  <input id="city" name="city" type="text" autocomplete="address-level2" maxlength="100">
+                </div>
+                <div>
+                  <label for="state">UF</label>
+                  <select id="state" name="state" autocomplete="address-level1"><option value="">—</option><option>AC</option><option>AL</option><option>AP</option><option>AM</option><option>BA</option><option>CE</option><option>DF</option><option>ES</option><option>GO</option><option>MA</option><option>MT</option><option>MS</option><option>MG</option><option>PA</option><option>PB</option><option>PR</option><option>PE</option><option>PI</option><option>RJ</option><option>RN</option><option>RS</option><option>RO</option><option>RR</option><option>SC</option><option>SP</option><option>SE</option><option>TO</option></select>
+                </div>
+              </div>
+              <p class="field-error" data-error-for="city"></p>
+              <p class="field-error" data-error-for="state"></p>
+            </div>
+            <div class="field">
+              <label for="church_name">Sua igreja</label>
+              <input id="church_name" name="church_name" type="text" maxlength="160">
+              <p class="field-error" data-error-for="church_name"></p>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label class="check" for="accept_terms" style="font-weight:400;margin:0">
+              <input id="accept_terms" name="accept_terms" type="checkbox">
+              <span>Li e aceito os <a href="/termos.html" target="_blank" rel="noopener">Termos de Uso</a>, a <a href="/privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a> e as <a href="/diretrizes.html" target="_blank" rel="noopener">Diretrizes da Comunidade</a>, inclusive o tratamento de dados que podem revelar minha fé.</span>
+            </label>
+            <p class="field-error" data-error-for="accept_terms"></p>
+          </div>
+
+          <div class="field">
+            <label class="check" for="confirm_age" style="font-weight:400;margin:0">
+              <input id="confirm_age" name="confirm_age" type="checkbox">
+              <span>Tenho 13 anos ou mais e, se tenho menos de 18, uso o ELO com o conhecimento e a autorização dos meus responsáveis.</span>
+            </label>
+            <p class="field-error" data-error-for="confirm_age"></p>
+          </div>
+
+          <button class="submit" type="submit">Criar minha conta</button>
+        </form>
+
+        <p class="auth-switch">Já tem conta? <a href="/entrar.html">Entrar</a></p>
+      </div>
+    </main>
+  </div>
+  <script src="/auth.js"></script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142A43">
+  <title>Confirmar e-mail | ELO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body class="auth-page">
+  <div class="auth-shell">
+    <aside class="auth-aside">
+      <a class="brand" href="/" aria-label="ELO início"><span class="brand-mark">E</span><span>ELO</span></a>
+      <div class="aside-verse"><blockquote>“E conhecereis a verdade, e a verdade vos libertará.”</blockquote><cite>João 8:32</cite></div>
+      <div class="aside-foot">Uma comunidade para crescer juntos na fé.</div>
+    </aside>
+    <main class="auth-main">
+      <div class="auth-card">
+        <a class="brand mobile-brand" href="/" aria-label="ELO início"><span class="brand-mark">E</span><span>ELO</span></a>
+        <h1>Confirme seu e-mail</h1>
+        <p class="lead">Enviamos um link de confirmação para o seu e-mail. Clique nele para ativar sua conta — confira também a caixa de spam.</p>
+        <div class="form-notice" id="verify-status" hidden></div>
+        <form id="resend-form" data-auth="resend" novalidate>
+          <div class="form-alert" role="alert" id="form-alert"></div>
+          <div class="field">
+            <label for="email">Não recebeu? Digite seu e-mail para reenviar</label>
+            <input id="email" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required>
+            <p class="field-error" data-error-for="email"></p>
+          </div>
+          <button class="submit" type="submit">Reenviar link de confirmação</button>
+        </form>
+        <div class="form-notice show" id="sent" hidden></div>
+        <p class="auth-switch">Já confirmou? <a href="/entrar.html">Entrar</a></p>
+      </div>
+    </main>
+  </div>
+  <script src="/auth.js"></script>
+</body>
+</html>

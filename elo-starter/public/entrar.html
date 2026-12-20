@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142A43">
+  <title>Entrar | ELO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body class="auth-page">
+  <div class="auth-shell">
+    <aside class="auth-aside">
+      <a class="brand" href="/" aria-label="ELO início"><span class="brand-mark">E</span><span>ELO</span></a>
+      <div class="aside-verse">
+        <blockquote>“Porque, onde estiverem dois ou três reunidos em meu nome, ali estou no meio deles.”</blockquote>
+        <cite>Mateus 18:20</cite>
+      </div>
+      <div class="aside-foot">Uma comunidade para crescer juntos na fé.</div>
+    </aside>
+    <main class="auth-main">
+      <div class="auth-card">
+        <a class="brand mobile-brand" href="/" aria-label="ELO início"><span class="brand-mark">E</span><span>ELO</span></a>
+        <h1>Que bom ter você de volta.</h1>
+        <p class="lead">Entre para continuar conversando e crescendo com a comunidade.</p>
+
+        <form id="login-form" data-auth="login" novalidate>
+          <div class="form-notice" id="reset-notice" hidden>Senha alterada com sucesso. Entre com a nova senha.</div>
+          <div class="form-alert" role="alert" id="form-alert"></div>
+
+          <div class="field">
+            <label for="identifier">E-mail ou usuário</label>
+            <input id="identifier" name="identifier" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+            <p class="field-error" data-error-for="identifier"></p>
+          </div>
+
+          <div class="field">
+            <label for="password">Senha</label>
+            <div class="input-wrap has-toggle">
+              <input id="password" name="password" type="password" autocomplete="current-password" required>
+              <button type="button" class="toggle-pass" data-toggle="password" aria-label="Mostrar senha">Mostrar</button>
+            </div>
+            <p class="field-error" data-error-for="password"></p>
+            <a class="forgot-link" href="/esqueci-senha.html">Esqueci minha senha</a>
+          </div>
+
+          <button class="submit" type="submit">Entrar</button>
+        </form>
+
+        <p class="auth-switch">Ainda não tem conta? <a href="/cadastro.html">Criar conta</a> · <a href="/confirmar-email.html">Confirmar e-mail</a></p>
+      </div>
+    </main>
+  </div>
+  <script src="/auth.js"></script>
+</body>
+</html>

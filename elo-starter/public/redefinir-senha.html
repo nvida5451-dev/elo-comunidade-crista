@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142A43">
+  <title>Nova senha | ELO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body class="auth-page">
+  <div class="auth-shell">
+    <aside class="auth-aside">
+      <a class="brand" href="/" aria-label="ELO início"><span class="brand-mark">E</span><span>ELO</span></a>
+      <div class="aside-verse"><blockquote>“Eis que faço novas todas as coisas.”</blockquote><cite>Apocalipse 21:5</cite></div>
+      <div class="aside-foot">Uma comunidade para crescer juntos na fé.</div>
+    </aside>
+    <main class="auth-main">
+      <div class="auth-card">
+        <a class="brand mobile-brand" href="/" aria-label="ELO início"><span class="brand-mark">E</span><span>ELO</span></a>
+        <h1>Crie uma nova senha.</h1>
+        <p class="lead">Escolha uma senha com pelo menos 8 caracteres.</p>
+        <form id="reset-form" data-auth="reset" novalidate>
+          <div class="form-alert" role="alert" id="form-alert"></div>
+          <div class="field">
+            <label for="password">Nova senha</label>
+            <div class="input-wrap has-toggle">
+              <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+              <button type="button" class="toggle-pass" data-toggle="password" aria-label="Mostrar senha">Mostrar</button>
+            </div>
+            <p class="field-error" data-error-for="password"></p>
+          </div>
+          <button class="submit" type="submit">Salvar nova senha</button>
+        </form>
+        <p class="auth-switch"><a href="/esqueci-senha.html">Pedir um novo link</a></p>
+      </div>
+    </main>
+  </div>
+  <script src="/auth.js"></script>
+</body>
+</html>

@@ -1,0 +1,994 @@
+(function () {
+  "use strict";
+
+  var mount = document.getElementById("view");
+  var view = mount; // a cada troca de tela, vira um contêiner novo (telas antigas não aparecem por cima)
+  var me = null;
+
+  var REASONS = {
+    spam: "Spam ou propaganda",
+    ofensivo: "Conteúdo ofensivo",
+    assedio: "Assédio ou perseguição",
+    inapropriado: "Conteúdo inapropriado",
+    outro: "Outro motivo"
+  };
+  var UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
+
+  var CATEGORIES = {
+    reflexao: "💭 Reflexão",
+    pergunta: "❓ Pergunta bíblica",
+    testemunho: "✨ Testemunho",
+    oracao: "🙏 Pedido de oração",
+    ajuda: "🤝 Pedido de ajuda"
+  };
+
+  // [id, nome, capítulos, testamento]
+  var BOOKS = [
+    ["GEN","Gênesis",50,"AT"],["EXO","Êxodo",40,"AT"],["LEV","Levítico",27,"AT"],["NUM","Números",36,"AT"],
+    ["DEU","Deuteronômio",34,"AT"],["JOS","Josué",24,"AT"],["JDG","Juízes",21,"AT"],["RUT","Rute",4,"AT"],
+    ["1SA","1 Samuel",31,"AT"],["2SA","2 Samuel",24,"AT"],["1KI","1 Reis",22,"AT"],["2KI","2 Reis",25,"AT"],
+    ["1CH","1 Crônicas",29,"AT"],["2CH","2 Crônicas",36,"AT"],["EZR","Esdras",10,"AT"],["NEH","Neemias",13,"AT"],
+    ["EST","Ester",10,"AT"],["JOB","Jó",42,"AT"],["PSA","Salmos",150,"AT"],["PRO","Provérbios",31,"AT"],
+    ["ECC","Eclesiastes",12,"AT"],["SNG","Cantares",8,"AT"],["ISA","Isaías",66,"AT"],["JER","Jeremias",52,"AT"],
+    ["LAM","Lamentações",5,"AT"],["EZK","Ezequiel",48,"AT"],["DAN","Daniel",12,"AT"],["HOS","Oseias",14,"AT"],
+    ["JOL","Joel",3,"AT"],["AMO","Amós",9,"AT"],["OBA","Obadias",1,"AT"],["JON","Jonas",4,"AT"],
+    ["MIC","Miqueias",7,"AT"],["NAM","Naum",3,"AT"],["HAB","Habacuque",3,"AT"],["ZEP","Sofonias",3,"AT"],
+    ["HAG","Ageu",2,"AT"],["ZEC","Zacarias",14,"AT"],["MAL","Malaquias",4,"AT"],
+    ["MAT","Mateus",28,"NT"],["MRK","Marcos",16,"NT"],["LUK","Lucas",24,"NT"],["JHN","João",21,"NT"],
+    ["ACT","Atos",28,"NT"],["ROM","Romanos",16,"NT"],["1CO","1 Coríntios",16,"NT"],["2CO","2 Coríntios",13,"NT"],
+    ["GAL","Gálatas",6,"NT"],["EPH","Efésios",6,"NT"],["PHP","Filipenses",4,"NT"],["COL","Colossenses",4,"NT"],
+    ["1TH","1 Tessalonicenses",5,"NT"],["2TH","2 Tessalonicenses",3,"NT"],["1TI","1 Timóteo",6,"NT"],
+    ["2TI","2 Timóteo",4,"NT"],["TIT","Tito",3,"NT"],["PHM","Filemom",1,"NT"],["HEB","Hebreus",13,"NT"],
+    ["JAS","Tiago",5,"NT"],["1PE","1 Pedro",5,"NT"],["2PE","2 Pedro",3,"NT"],["1JN","1 João",5,"NT"],
+    ["2JN","2 João",1,"NT"],["3JN","3 João",1,"NT"],["JUD","Judas",1,"NT"],["REV","Apocalipse",22,"NT"]
+  ];
+  function bookName(id) {
+    for (var i = 0; i < BOOKS.length; i++) if (BOOKS[i][0] === id) return BOOKS[i][1];
+    return id;
+  }
+
+  // Versículo do dia: um para cada dia do ano (gira pela lista).
+  var DAILY_VERSES = [
+    ["PSA",23,1],["JHN",3,16],["PHP",4,13],["ISA",41,10],["JER",29,11],
+    ["PRO",3,5],["ROM",8,28],["PSA",46,1],["MAT",11,28],["JOS",1,9],
+    ["HEB",11,1],["GAL",5,22],["PSA",121,1],["1CO",13,4],["LAM",3,22],
+    ["ROM",15,13],["JHN",14,27],["PSA",27,1],["ISA",40,31],["MAT",6,33],
+    ["PHP",4,6],["COL",3,23],["PSA",37,5],["2TI",1,7],["JAS",1,5],
+    ["1PE",5,7],["PSA",19,14],["ROM",12,2],["EPH",2,8],["PSA",90,12]
+  ];
+
+  var TRANSLATIONS = {
+    arc1911: "Almeida Revista e Corrigida (1911)",
+    blivre: "Bíblia Livre (2018)",
+    onbv: "Open Nova Bíblia Viva (2007)"
+  };
+
+  // ---------- utilidades ----------
+
+  // Cria elementos sempre com textContent (nunca innerHTML): conteúdo de usuários não vira HTML.
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    var a = attrs || {};
+    Object.keys(a).forEach(function (k) {
+      var v = a[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === "class") el.className = v;
+      else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? "" : v);
+    });
+    for (var i = 2; i < arguments.length; i++) append(el, arguments[i]);
+    return el;
+  }
+  function append(el, kid) {
+    if (kid === null || kid === undefined || kid === false) return;
+    if (Array.isArray(kid)) { kid.forEach(function (k) { append(el, k); }); return; }
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+
+  function api(path, opts) {
+    opts = opts || {};
+    return fetch("/api" + path, {
+      method: opts.method || "GET",
+      credentials: "same-origin",
+      headers: opts.body ? { "Content-Type": "application/json" } : undefined,
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (res.status === 401 && !(opts.allow401)) { window.location.replace("/entrar.html"); throw new Error("Sessão expirada."); }
+        if (!res.ok) { var e = new Error(data.error || "Algo deu errado. Tente de novo."); e.fields = data.fields; e.status = res.status; throw e; }
+        return data;
+      });
+    });
+  }
+
+  function timeAgo(iso) {
+    var s = (Date.now() - new Date(iso).getTime()) / 1000;
+    if (s < 60) return "agora";
+    if (s < 3600) return "há " + Math.floor(s / 60) + " min";
+    if (s < 86400) return "há " + Math.floor(s / 3600) + " h";
+    if (s < 7 * 86400) return "há " + Math.floor(s / 86400) + " d";
+    return new Date(iso).toLocaleDateString("pt-BR");
+  }
+
+  function avatar(name, cls) {
+    var idx = (name.charCodeAt(0) + name.length) % 5;
+    return h("span", { class: "avatar av" + idx + (cls ? " " + cls : ""), "aria-hidden": "true" }, name.trim().charAt(0).toUpperCase());
+  }
+
+  var toastTimer;
+  function toast(msg) {
+    var old = document.querySelector(".toast");
+    if (old) old.remove();
+    var t = h("div", { class: "toast", role: "status" }, msg);
+    document.body.append(t);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.remove(); }, 2600);
+  }
+
+  function setBadge(id, n) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.hidden = !n;
+    el.textContent = n > 99 ? "99+" : String(n || "");
+  }
+  function refreshBadges() {
+    return api("/notifications", { allow401: true }).then(function (d) {
+      setBadge("notif-badge", d.unread);
+      setBadge("msg-badge", d.unread_messages);
+    }).catch(function () {});
+  }
+
+  function modal(title, build) {
+    var dlg = h("dialog", { class: "modal" });
+    function close() { if (dlg.open) dlg.close(); dlg.remove(); }
+    dlg.append(h("h2", {}, title), build(close));
+    dlg.addEventListener("cancel", function () { setTimeout(function () { dlg.remove(); }); });
+    document.body.append(dlg);
+    dlg.showModal();
+    return close;
+  }
+
+  function place(u) {
+    var parts = [];
+    if (u.city) parts.push(u.city + (u.state ? "/" + u.state : ""));
+    else if (u.state) parts.push(u.state);
+    if (u.church_name) parts.push(u.church_name);
+    return parts.join(" · ");
+  }
+
+  // ---------- publicações ----------
+
+  function reportDialog(type, id) {
+    modal("Denunciar", function (close) {
+      var sel = h("select", { id: "rep-reason" }, Object.keys(REASONS).map(function (k) { return h("option", { value: k }, REASONS[k]); }));
+      var det = h("textarea", { id: "rep-det", rows: "3", maxlength: "500", placeholder: "Quer contar mais? (opcional)" });
+      var err = h("p", { class: "error-text", hidden: true });
+      var send = h("button", { class: "btn", type: "button" }, "Enviar denúncia");
+      send.addEventListener("click", function () {
+        send.disabled = true;
+        api("/reports", { method: "POST", body: { type: type, id: id, reason: sel.value, details: det.value } })
+          .then(function () { close(); toast("Denúncia enviada. Obrigado por cuidar da comunidade."); })
+          .catch(function (e) { err.textContent = e.message; err.hidden = false; send.disabled = false; });
+      });
+      return h("div", {},
+        h("label", { for: "rep-reason" }, "Motivo"), sel,
+        h("label", { for: "rep-det" }, "Detalhes"), det, err,
+        h("div", { class: "modal-actions" }, h("button", { class: "btn ghost", type: "button", onclick: close }, "Cancelar"), send));
+    });
+  }
+
+  function commentsBox(post, countEl) {
+    var list = h("div", {});
+    var box = h("div", { class: "comments" }, list);
+    var input = h("input", { type: "text", maxlength: "2000", placeholder: "Escreva um comentário…", "aria-label": "Comentário" });
+    var send = h("button", { class: "btn", type: "button" }, "Enviar");
+    var err = h("p", { class: "error-text", hidden: true });
+    var count = post.comment_count;
+
+    function item(c) {
+      var el = h("div", { class: "comment" });
+      var tools = h("div", { class: "comment-tools" }, h("span", {}, timeAgo(c.created_at)));
+      if (c.can_delete) {
+        tools.append(h("button", { type: "button", onclick: function () {
+          if (!window.confirm("Apagar este comentário?")) return;
+          api("/comments/" + c.id, { method: "DELETE" }).then(function () {
+            el.remove(); count--; countEl.textContent = count;
+          }).catch(function (e) { toast(e.message); });
+        } }, "Apagar"));
+      }
+      tools.append(h("button", { type: "button", onclick: function () { reportDialog("comment", c.id); } }, "Denunciar"));
+      el.append(avatar(c.author_name, "avatar-sm"),
+        h("div", { class: "comment-bubble" },
+          h("a", { class: "who", href: "#/u/" + c.author_username }, c.author_name),
+          h("p", {}, c.body), tools));
+      return el;
+    }
+
+    api("/posts/" + post.id + "/comments").then(function (d) {
+      d.comments.forEach(function (c) { list.append(item(c)); });
+    }).catch(function (e) { list.append(h("p", { class: "error-text" }, e.message)); });
+
+    function submit() {
+      var body = input.value.trim();
+      if (!body) { input.focus(); return; }
+      send.disabled = true; err.hidden = true;
+      api("/posts/" + post.id + "/comments", { method: "POST", body: { body: body } }).then(function (d) {
+        list.append(item(d.comment)); input.value = ""; count++; countEl.textContent = count;
+      }).catch(function (e) { err.textContent = e.message; err.hidden = false; })
+        .then(function () { send.disabled = false; });
+    }
+    send.addEventListener("click", submit);
+    input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); submit(); } });
+    box.append(h("div", { class: "comment-form" }, input, send), err);
+    return box;
+  }
+
+  function postCard(p) {
+    var card = h("article", { class: "card post" });
+
+    var sub = h("span", { class: "post-sub" }, "@" + p.author_username + " · " + timeAgo(p.created_at),
+      p.group_id ? h("a", { class: "tag", href: "#/grupo/" + p.group_id }, p.group_name) : null);
+    card.append(h("div", { class: "post-head" },
+      avatar(p.author_name),
+      h("div", { class: "post-meta" }, h("a", { class: "post-author", href: "#/u/" + p.author_username }, p.author_name), sub)));
+    var tags = h("div", { class: "post-tags" },
+      h("span", { class: "tag cat" }, CATEGORIES[p.category] || CATEGORIES.reflexao),
+      p.bible_reference ? h("span", { class: "tag" }, "📖 " + p.bible_reference) : null,
+      p.prayer_answered ? h("span", { class: "tag answered" }, "🙌 Pedido respondido") : null);
+    card.append(tags);
+    card.append(h("p", { class: "post-body" }, p.body));
+
+    var amenCount = h("b", {}, p.amen_count);
+    var amenLabel = p.category === "oracao" ? "🙏 Estou orando " : "🙏 Amém ";
+    var amenBtn = h("button", { class: "act" + (p.amened ? " on" : ""), type: "button", "aria-pressed": p.amened ? "true" : "false" }, amenLabel, amenCount);
+    amenBtn.addEventListener("click", function () {
+      amenBtn.disabled = true;
+      api("/posts/" + p.id + "/amen", { method: "POST" }).then(function (d) {
+        amenCount.textContent = d.count;
+        amenBtn.classList.toggle("on", d.amened);
+        amenBtn.setAttribute("aria-pressed", d.amened ? "true" : "false");
+      }).catch(function (e) { toast(e.message); }).then(function () { amenBtn.disabled = false; });
+    });
+
+    var commentCount = h("b", {}, p.comment_count);
+    var commentsEl = null;
+    var commentBtn = h("button", { class: "act", type: "button", "aria-expanded": "false" }, "💬 Comentar ", commentCount);
+    commentBtn.addEventListener("click", function () {
+      if (commentsEl) {
+        commentsEl.remove(); commentsEl = null; commentBtn.setAttribute("aria-expanded", "false"); return;
+      }
+      commentsEl = commentsBox(p, commentCount);
+      card.append(commentsEl);
+      commentBtn.setAttribute("aria-expanded", "true");
+      var inp = commentsEl.querySelector("input"); if (inp) inp.focus();
+    });
+
+    var actions = h("div", { class: "post-actions" }, amenBtn, commentBtn);
+    if (p.is_author && p.category === "oracao") {
+      var answeredBtn = h("button", { class: "act", type: "button" },
+        p.prayer_answered ? "Desmarcar respondido" : "🙌 Pedido respondido");
+      answeredBtn.addEventListener("click", function () {
+        answeredBtn.disabled = true;
+        api("/posts/" + p.id + "/answered", { method: "POST" }).then(function (d) {
+          p.prayer_answered = d.prayer_answered;
+          toast(d.prayer_answered ? "Glória a Deus! Quem orou com você foi avisado. 🙌" : "Pedido reaberto.");
+          card.replaceWith(postCard(p));
+        }).catch(function (e) { toast(e.message); answeredBtn.disabled = false; });
+      });
+      actions.append(answeredBtn);
+    }
+    if (p.can_delete) {
+      actions.append(h("button", { class: "act push", type: "button", onclick: function () {
+        if (!window.confirm("Apagar esta publicação? Não dá para desfazer.")) return;
+        api("/posts/" + p.id, { method: "DELETE" }).then(function () { card.remove(); toast("Publicação apagada."); })
+          .catch(function (e) { toast(e.message); });
+      } }, "Apagar"));
+    }
+    actions.append(h("button", { class: "act" + (p.can_delete ? "" : " push"), type: "button", onclick: function () { reportDialog("post", p.id); } }, "Denunciar"));
+    card.append(actions);
+    return card;
+  }
+
+  function feedList(query, emptyText) {
+    var wrap = h("div", {});
+    var list = h("div", {});
+    var more = h("button", { class: "link-btn more", type: "button", hidden: true }, "Ver mais");
+    var cursor = null;
+
+    function load() {
+      more.disabled = true;
+      var qs = new URLSearchParams(query);
+      if (cursor) qs.set("before", cursor);
+      return api("/posts?" + qs.toString()).then(function (d) {
+        var empty = list.querySelector(".empty"); if (empty) empty.remove();
+        d.posts.forEach(function (p) { list.append(postCard(p)); });
+        if (d.posts.length) cursor = d.posts[d.posts.length - 1].id;
+        more.hidden = !d.has_more;
+        if (!list.children.length) list.append(h("p", { class: "empty" }, emptyText));
+      }).catch(function (e) { list.append(h("p", { class: "error-text" }, e.message)); })
+        .then(function () { more.disabled = false; });
+    }
+    more.addEventListener("click", load);
+    wrap.append(list, more);
+    load();
+    return {
+      el: wrap,
+      prepend: function (p) {
+        var empty = list.querySelector(".empty"); if (empty) empty.remove();
+        list.prepend(postCard(p));
+      }
+    };
+  }
+
+  function composer(opts) {
+    var ta = h("textarea", { rows: "3", maxlength: "5000", placeholder: opts.placeholder || "Compartilhe uma reflexão, testemunho ou pergunta…", "aria-label": "Escrever publicação" });
+    var catSel = h("select", { "aria-label": "Categoria da publicação" },
+      Object.keys(CATEGORIES).map(function (k) { return h("option", { value: k }, CATEGORIES[k]); }));
+    catSel.value = opts.category || "reflexao";
+    var refInput = h("input", { type: "text", maxlength: "80", placeholder: "Referência bíblica (opcional), ex.: Romanos 8:28", "aria-label": "Referência bíblica" });
+    if (opts.bibleReference) refInput.value = opts.bibleReference;
+    var sel = null;
+    if (opts.groups && opts.groups.length) {
+      sel = h("select", { "aria-label": "Onde publicar" },
+        h("option", { value: "" }, "Para toda a comunidade"),
+        opts.groups.map(function (g) { return h("option", { value: g.id }, g.name); }));
+    }
+    var err = h("p", { class: "error-text", hidden: true });
+    var btn = h("button", { class: "submit small", type: "button" }, "Publicar");
+    btn.addEventListener("click", function () {
+      var body = ta.value.trim();
+      if (!body) { ta.focus(); return; }
+      btn.disabled = true; err.hidden = true;
+      api("/posts", { method: "POST", body: {
+          body: body,
+          group_id: opts.groupId || (sel && sel.value) || null,
+          category: catSel.value,
+          bible_reference: refInput.value.trim() || null
+        } })
+        .then(function (d) { ta.value = ""; if (!opts.bibleReference) refInput.value = ""; opts.onPosted(d.post); })
+        .catch(function (e) { err.textContent = e.message; err.hidden = false; })
+        .then(function () { btn.disabled = false; });
+    });
+    return h("div", { class: "card composer" },
+      h("div", { class: "composer-row" }, avatar(me.name), ta),
+      h("div", { class: "composer-meta" }, catSel, refInput),
+      h("div", { class: "composer-foot" }, sel || h("span"), btn), err);
+  }
+
+  // ---------- telas ----------
+
+  function renderHome() {
+    var scope = "all";
+    var category = "";
+    var feedBox = h("div", {});
+    var segAll = h("button", { type: "button", class: "on" }, "Todos");
+    var segFol = h("button", { type: "button" }, "Seguindo");
+    var catFilter = h("select", { class: "cat-filter", "aria-label": "Filtrar por categoria" },
+      h("option", { value: "" }, "Todas as categorias"),
+      Object.keys(CATEGORIES).map(function (k) { return h("option", { value: k }, CATEGORIES[k]); }));
+    var feed;
+
+    function loadFeed() {
+      feedBox.replaceChildren();
+      var query = {};
+      if (scope === "following") query.scope = "following";
+      if (category) query.category = category;
+      feed = feedList(query,
+        category
+          ? "Ainda não há publicações nesta categoria. Que tal ser a primeira pessoa a compartilhar?"
+          : scope === "following"
+            ? "Aqui aparecem as publicações de quem você segue. Encontre pessoas na aba Pessoas."
+            : "Ainda não há publicações. Seja a primeira pessoa a compartilhar algo!");
+      feedBox.append(feed.el);
+    }
+    catFilter.addEventListener("change", function () { category = catFilter.value; loadFeed(); });
+    function pick(which) {
+      scope = which;
+      segAll.classList.toggle("on", which === "all");
+      segFol.classList.toggle("on", which === "following");
+      loadFeed();
+    }
+    segAll.addEventListener("click", function () { pick("all"); });
+    segFol.addEventListener("click", function () { pick("following"); });
+
+    view.append(h("h1", { class: "view-title" }, "Início"));
+    return api("/groups?mine=1").then(function (d) {
+      view.append(composer({ groups: d.groups, onPosted: function (p) { if (feed) feed.prepend(p); } }));
+      view.append(h("div", { class: "seg" }, segAll, segFol), catFilter, feedBox);
+      loadFeed();
+    });
+  }
+
+  // ---------- Bíblia ----------
+
+  function renderBible() {
+    var translation = "arc1911";
+    var bookId = "JHN";
+    var chapter = 1;
+
+    var verseCard = h("section", { class: "card verse-card" },
+      h("span", { class: "eyebrow" }, "VERSÍCULO DO DIA"),
+      h("p", { class: "verse-text" }, "Carregando…"));
+    var chapterBox = h("div", {});
+    var discussBox = h("div", {});
+
+    var transSel = h("select", { class: "wide", "aria-label": "Tradução" },
+      Object.keys(TRANSLATIONS).map(function (k) {
+        return h("option", { value: k }, TRANSLATIONS[k]);
+      }));
+    var bookSel = h("select", { "aria-label": "Livro" },
+      ["AT", "NT"].map(function (testament) {
+        return h("optgroup", { label: testament === "AT" ? "Antigo Testamento" : "Novo Testamento" },
+          BOOKS.filter(function (b) { return b[3] === testament; }).map(function (b) {
+            return h("option", { value: b[0] }, b[1]);
+          }));
+      }));
+    bookSel.value = bookId;
+    var chapterSel = h("select", { "aria-label": "Capítulo" });
+
+    function fillChapters() {
+      var book = BOOKS.filter(function (b) { return b[0] === bookId; })[0];
+      chapterSel.replaceChildren();
+      for (var i = 1; i <= book[2]; i++) chapterSel.append(h("option", { value: i }, String(i)));
+      chapterSel.value = String(chapter);
+    }
+
+    function loadChapter() {
+      chapterBox.replaceChildren(h("p", { class: "empty" }, "Carregando o capítulo…"));
+      discussBox.replaceChildren();
+      return api("/bible/" + translation + "/" + bookId + "/" + chapter).then(function (d) {
+        var book = BOOKS.filter(function (b) { return b[0] === bookId; })[0];
+        var text = h("div", { class: "chapter-text" },
+          d.verses.map(function (v) {
+            return h("p", {}, h("span", { class: "verse-num" }, v.verse), v.text);
+          }));
+        var prev = h("button", { class: "btn ghost", type: "button" }, "← Anterior");
+        var next = h("button", { class: "btn ghost", type: "button" }, "Próximo →");
+        prev.disabled = chapter <= 1;
+        next.disabled = chapter >= book[2];
+        prev.addEventListener("click", function () { chapter--; chapterSel.value = String(chapter); loadChapter(); });
+        next.addEventListener("click", function () { chapter++; chapterSel.value = String(chapter); loadChapter(); });
+
+        chapterBox.replaceChildren(h("section", { class: "card" },
+          h("h2", { style: "margin:0 0 4px;font:800 20px Manrope,sans-serif;color:#142a43" },
+            bookName(bookId) + " " + chapter),
+          h("p", { class: "muted", style: "margin:0 0 14px;font-size:13px" }, d.translation_name),
+          text,
+          h("div", { class: "chapter-nav" }, prev, next)));
+
+        discussBox.replaceChildren(
+          h("h2", { style: "font:800 18px Manrope,sans-serif;color:#142a43;margin:18px 0 10px" },
+            "Conversar sobre " + bookName(bookId) + " " + chapter),
+          composer({
+            category: "pergunta",
+            bibleReference: bookName(bookId) + " " + chapter,
+            placeholder: "O que Deus falou com você neste capítulo? Compartilhe ou pergunte…",
+            onPosted: function () {
+              toast("Publicado! Veja na aba Início. 🙏");
+              window.location.hash = "#/";
+            }
+          }));
+      }).catch(function (e) {
+        chapterBox.replaceChildren(h("p", { class: "empty" }, e.message));
+      });
+    }
+
+    function loadDailyVerse() {
+      var now = new Date();
+      var start = new Date(now.getFullYear(), 0, 0);
+      var dayOfYear = Math.floor((now - start) / 86400000);
+      var pick = DAILY_VERSES[dayOfYear % DAILY_VERSES.length];
+      return api("/bible/" + translation + "/" + pick[0] + "/" + pick[1], { allow401: true })
+        .then(function (d) {
+          var verse = d.verses.filter(function (v) { return v.verse === pick[2]; })[0];
+          if (!verse) throw new Error("sem versículo");
+          verseCard.replaceChildren(
+            h("span", { class: "eyebrow" }, "VERSÍCULO DO DIA"),
+            h("p", { class: "verse-text" }, "“" + verse.text + "”"),
+            h("span", { class: "verse-ref" },
+              (bookName(pick[0]) + " " + pick[1] + ":" + pick[2]).toUpperCase()));
+        }).catch(function () {
+          verseCard.replaceChildren(
+            h("span", { class: "eyebrow" }, "VERSÍCULO DO DIA"),
+            h("p", { class: "verse-text" }, "“A tua palavra é lâmpada para os meus pés e luz para o meu caminho.”"),
+            h("span", { class: "verse-ref" }, "SALMOS 119:105"));
+        });
+    }
+
+    var themes = [
+      ["Ansiedade", "PHP", 4], ["Fé", "HEB", 11], ["Oração", "MAT", 6],
+      ["Amor", "1CO", 13], ["Esperança", "ROM", 8], ["Sabedoria", "PRO", 3],
+      ["Consolo", "PSA", 23], ["Gratidão", "PSA", 100]
+    ];
+    var themeRow = h("div", { class: "theme-row" },
+      themes.map(function (t) {
+        return h("button", { type: "button", onclick: function () {
+          bookId = t[1]; chapter = t[2];
+          bookSel.value = bookId; fillChapters(); loadChapter();
+        } }, t[0]);
+      }));
+
+    transSel.addEventListener("change", function () {
+      translation = transSel.value; loadChapter(); loadDailyVerse();
+    });
+    bookSel.addEventListener("change", function () {
+      bookId = bookSel.value; chapter = 1; fillChapters(); loadChapter();
+    });
+    chapterSel.addEventListener("change", function () {
+      chapter = Number(chapterSel.value); loadChapter();
+    });
+
+    view.append(
+      h("h1", { class: "view-title" }, "Bíblia"),
+      verseCard,
+      h("p", { class: "muted", style: "margin:0 0 10px;font-size:14px" }, "Estudar por tema:"),
+      themeRow,
+      h("div", { class: "bible-controls" }, transSel, bookSel, chapterSel),
+      chapterBox,
+      discussBox,
+      h("p", { class: "muted", style: "font-size:12px;text-align:center;margin-top:16px" },
+        "Texto de tradução de domínio público/licença livre, via bible-api.com."));
+    fillChapters();
+    loadDailyVerse();
+    return loadChapter();
+  }
+
+  // ---------- Notificações ----------
+
+  function renderNotifications() {
+    view.append(h("h1", { class: "view-title" }, "Notificações"));
+    return api("/notifications").then(function (d) {
+      setBadge("notif-badge", 0);
+      setBadge("msg-badge", d.unread_messages);
+      if (!d.notifications.length) {
+        view.append(h("p", { class: "empty" },
+          "Nenhuma notificação por aqui ainda. Quando alguém comentar, der “Amém”, seguir você ou mandar mensagem, aparece aqui."));
+      }
+      d.notifications.forEach(function (n) {
+        var actor = n.actor_name || "Alguém";
+        var text;
+        var href = "#/";
+        if (n.type === "comment") {
+          text = actor + " comentou na sua publicação.";
+          if (n.post_id) href = "#/post/" + n.post_id;
+        } else if (n.type === "amen") {
+          text = actor + (n.post_category === "oracao"
+            ? " está orando pelo seu pedido. 🙏"
+            : " deu “Amém” na sua publicação. 🙏");
+          if (n.post_id) href = "#/post/" + n.post_id;
+        } else if (n.type === "follow") {
+          text = actor + " começou a seguir você.";
+          if (n.actor_username) href = "#/u/" + n.actor_username;
+        } else if (n.type === "message") {
+          text = actor + " enviou uma mensagem para você.";
+          if (n.actor_username) href = "#/mensagens/" + n.actor_username;
+        } else if (n.type === "prayer_answered") {
+          text = actor + " marcou o pedido de oração como respondido. 🙌";
+          if (n.post_id) href = "#/post/" + n.post_id;
+        } else if (n.type === "group_join") {
+          text = actor + " entrou no seu grupo" + (n.group_name ? " " + n.group_name : "") + ".";
+          if (n.group_id) href = "#/grupo/" + n.group_id;
+        } else {
+          text = actor + " interagiu com você.";
+        }
+        view.append(h("a", { class: "card notif" + (n.read_at ? "" : " unread"), href: href },
+          avatar(actor),
+          h("div", { style: "flex:1;min-width:0" },
+            h("span", { style: "font-weight:600;color:#142a43" }, text),
+            n.post_snippet ? h("p", {}, "“" + n.post_snippet + "”") : null),
+          h("span", { class: "when" }, timeAgo(n.created_at))));
+      });
+      return api("/notifications/read", { method: "POST" }).catch(function () {});
+    });
+  }
+
+  // ---------- Mensagens diretas ----------
+
+  function renderConversations() {
+    view.append(h("h1", { class: "view-title" }, "Mensagens"));
+    return api("/conversations").then(function (d) {
+      if (!d.conversations.length) {
+        view.append(h("p", { class: "empty" },
+          "Nenhuma conversa ainda. Para conversar no privado, vocês precisam se seguir mutuamente — encontre pessoas na aba Pessoas."));
+        return;
+      }
+      d.conversations.forEach(function (c) {
+        view.append(h("a", { class: "card person", href: "#/mensagens/" + c.username, style: "text-decoration:none;color:inherit" },
+          avatar(c.name),
+          h("div", { class: "person-info" },
+            h("span", { style: "font-weight:700;color:#142a43;font-size:16px" }, c.name),
+            h("span", {}, (c.last_mine ? "Você: " : "") + (c.last_body || ""))),
+          c.unread ? h("span", { class: "badge" }, c.unread) : null,
+          h("span", { class: "muted", style: "font-size:12px;white-space:nowrap" }, timeAgo(c.last_at))));
+      });
+    });
+  }
+
+  var chatTimer = null;
+  function renderChat(username) {
+    var list = h("div", { class: "chat-list" });
+    var head = h("div", {});
+    var formBox = h("div", {});
+    view.append(
+      h("p", {}, h("a", { class: "muted", href: "#/mensagens" }, "← Todas as conversas")),
+      head, list, formBox);
+
+    function drawMessages(messages) {
+      list.replaceChildren();
+      if (!messages.length) {
+        list.append(h("p", { class: "empty" }, "Nenhuma mensagem ainda. Que tal um “A paz do Senhor!”? 🙏"));
+      }
+      messages.forEach(function (m) {
+        var bubble = h("div", { class: "bubble " + (m.mine ? "mine" : "theirs") },
+          m.body,
+          h("span", { class: "when" }, timeAgo(m.created_at)));
+        if (!m.mine) {
+          bubble.append(h("button", { class: "report-msg", type: "button", onclick: function () {
+            reportDialog("message", m.id);
+          } }, "Denunciar"));
+        }
+        list.append(bubble);
+      });
+      window.scrollTo(0, document.body.scrollHeight);
+    }
+
+    function load() {
+      return api("/conversations/" + encodeURIComponent(username)).then(function (d) {
+        head.replaceChildren(h("h1", { class: "view-title" },
+          h("a", { href: "#/u/" + d.user.username, style: "color:inherit" }, d.user.name)));
+        drawMessages(d.messages);
+        refreshBadges();
+        if (!d.can_send) {
+          formBox.replaceChildren(h("p", { class: "empty" },
+            d.mutual
+              ? "Não é possível enviar mensagens nesta conversa agora."
+              : "Para conversar no privado, vocês precisam se seguir mutuamente."));
+          return;
+        }
+        if (!formBox.children.length) {
+          var input = h("input", { type: "text", maxlength: "2000", placeholder: "Escreva uma mensagem…", "aria-label": "Mensagem" });
+          var send = h("button", { class: "btn", type: "button" }, "Enviar");
+          function submit() {
+            var body = input.value.trim();
+            if (!body) { input.focus(); return; }
+            send.disabled = true;
+            api("/conversations/" + encodeURIComponent(username) + "/messages", {
+              method: "POST", body: { body: body }
+            }).then(function () {
+              input.value = "";
+              return load();
+            }).catch(function (e) { toast(e.message); })
+              .then(function () { send.disabled = false; input.focus(); });
+          }
+          send.addEventListener("click", submit);
+          input.addEventListener("keydown", function (e) {
+            if (e.key === "Enter") { e.preventDefault(); submit(); }
+          });
+          formBox.replaceChildren(h("div", { class: "chat-form" }, input, send));
+        }
+      });
+    }
+
+    return load().then(function () {
+      // Atualiza a conversa de tempos em tempos enquanto ela está aberta.
+      chatTimer = setInterval(function () {
+        if (window.location.hash.indexOf("#/mensagens/") === 0) load().catch(function () {});
+      }, 15000);
+    });
+  }
+
+  function renderPost(id) {
+    view.append(h("p", {}, h("a", { class: "muted", href: "#/" }, "← Voltar ao início")));
+    return api("/posts/" + encodeURIComponent(id)).then(function (d) {
+      view.append(postCard(d.post));
+    });
+  }
+
+  function groupCard(g, refresh) {
+    var isMember = !!g.my_role;
+    var btn = h("button", { class: "btn" + (isMember ? " ghost" : ""), type: "button" }, isMember ? "Abrir" : "Entrar no grupo");
+    btn.addEventListener("click", function () {
+      if (isMember) { window.location.hash = "#/grupo/" + g.id; return; }
+      btn.disabled = true;
+      api("/groups/" + g.id + "/join", { method: "POST" }).then(function () { window.location.hash = "#/grupo/" + g.id; })
+        .catch(function (e) { toast(e.message); btn.disabled = false; });
+    });
+    return h("article", { class: "card group-card" },
+      h("h3", {}, h("a", { href: "#/grupo/" + g.id }, g.name)),
+      g.description ? h("p", {}, g.description) : null,
+      h("div", { class: "group-foot" }, h("span", {}, g.member_count + (g.member_count === 1 ? " membro" : " membros")), btn));
+  }
+
+  function createGroupDialog(onCreated) {
+    modal("Criar grupo", function (close) {
+      var name = h("input", { id: "g-name", type: "text", maxlength: "100", placeholder: "Ex.: Estudo de Romanos" });
+      var desc = h("textarea", { id: "g-desc", rows: "3", maxlength: "1000", placeholder: "Sobre o que é este grupo?" });
+      var err = h("p", { class: "error-text", hidden: true });
+      var send = h("button", { class: "btn", type: "button" }, "Criar grupo");
+      send.addEventListener("click", function () {
+        send.disabled = true; err.hidden = true;
+        api("/groups", { method: "POST", body: { name: name.value, description: desc.value } })
+          .then(function (d) { close(); onCreated(d.id); })
+          .catch(function (e) { err.textContent = e.message; err.hidden = false; send.disabled = false; });
+      });
+      return h("div", {}, h("label", { for: "g-name" }, "Nome do grupo"), name, h("label", { for: "g-desc" }, "Descrição (opcional)"), desc, err,
+        h("div", { class: "modal-actions" }, h("button", { class: "btn ghost", type: "button", onclick: close }, "Cancelar"), send));
+    });
+  }
+
+  function renderGroups() {
+    var results = h("div", {});
+    var search = h("input", { class: "searchbox", type: "search", placeholder: "Buscar grupos…", "aria-label": "Buscar grupos" });
+    var timer;
+    function load() {
+      return api("/groups?q=" + encodeURIComponent(search.value.trim())).then(function (d) {
+        results.replaceChildren();
+        if (!d.groups.length) results.append(h("p", { class: "empty" }, "Nenhum grupo encontrado. Que tal criar o primeiro?"));
+        d.groups.forEach(function (g) { results.append(groupCard(g)); });
+      }).catch(function (e) { results.replaceChildren(h("p", { class: "error-text" }, e.message)); });
+    }
+    search.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(load, 300); });
+    view.append(h("h1", { class: "view-title" }, "Grupos",
+      h("button", { class: "btn", type: "button", onclick: function () { createGroupDialog(function (id) { window.location.hash = "#/grupo/" + id; }); } }, "Criar grupo")),
+      search, results);
+    return load();
+  }
+
+  function renderGroup(id) {
+    return api("/groups/" + encodeURIComponent(id)).then(function (d) {
+      var g = d.group;
+      var isMember = !!g.my_role;
+      var head = h("div", { class: "card" },
+        h("h1", { class: "view-title", style: "margin-bottom:6px" }, g.name),
+        g.description ? h("p", { class: "profile-bio", style: "margin-top:0" }, g.description) : null,
+        h("p", { class: "profile-facts" }, g.member_count + (g.member_count === 1 ? " membro" : " membros")));
+      var actions = h("div", { class: "profile-actions" });
+      if (!isMember) {
+        actions.append(h("button", { class: "btn", type: "button", onclick: function () {
+          api("/groups/" + g.id + "/join", { method: "POST" }).then(route).catch(function (e) { toast(e.message); });
+        } }, "Entrar no grupo"));
+      } else if (g.my_role !== "owner") {
+        actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () {
+          api("/groups/" + g.id + "/join", { method: "DELETE" }).then(route).catch(function (e) { toast(e.message); });
+        } }, "Sair do grupo"));
+      }
+      if (d.can_delete) {
+        actions.append(h("button", { class: "btn danger", type: "button", onclick: function () {
+          if (!window.confirm("Apagar o grupo e todas as publicações dele? Não dá para desfazer.")) return;
+          api("/groups/" + g.id, { method: "DELETE" }).then(function () { toast("Grupo apagado."); window.location.hash = "#/grupos"; })
+            .catch(function (e) { toast(e.message); });
+        } }, "Apagar grupo"));
+      }
+      actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () {
+        reportDialog("group", g.id);
+      } }, "Denunciar grupo"));
+      head.append(actions);
+      view.append(h("p", {}, h("a", { class: "muted", href: "#/grupos" }, "← Todos os grupos")), head);
+
+      var feed = feedList({ group_id: g.id }, "Ainda não há publicações neste grupo.");
+      if (isMember) {
+        view.append(composer({ groupId: g.id, placeholder: "Escreva para o grupo…", onPosted: function (p) { feed.prepend(p); } }));
+      } else {
+        view.append(h("p", { class: "empty" }, "Entre no grupo para publicar."));
+      }
+      view.append(feed.el);
+    });
+  }
+
+  function followButton(u, onChange) {
+    var btn = h("button", { class: "btn" + (u.is_following ? " ghost" : ""), type: "button" }, u.is_following ? "Seguindo" : "Seguir");
+    btn.addEventListener("click", function () {
+      btn.disabled = true;
+      api("/users/" + u.username + "/follow", { method: u.is_following ? "DELETE" : "POST" }).then(function () {
+        u.is_following = !u.is_following;
+        btn.textContent = u.is_following ? "Seguindo" : "Seguir";
+        btn.classList.toggle("ghost", u.is_following);
+        if (onChange) onChange(u);
+      }).catch(function (e) { toast(e.message); }).then(function () { btn.disabled = false; });
+    });
+    return btn;
+  }
+
+  function renderPeople() {
+    var results = h("div", {});
+    var search = h("input", { class: "searchbox", type: "search", placeholder: "Buscar por nome, usuário, cidade ou igreja…", "aria-label": "Buscar pessoas" });
+    var timer;
+    function load() {
+      var q = search.value.trim();
+      return api("/users?q=" + encodeURIComponent(q)).then(function (d) {
+        results.replaceChildren();
+        if (!d.users.length) results.append(h("p", { class: "empty" }, q ? "Ninguém encontrado com essa busca." : "Você é a primeira pessoa por aqui! Convide amigos da igreja."));
+        else if (!q) results.append(h("p", { class: "muted", style: "margin:0 0 10px;font-size:14px" }, "Quem entrou há pouco tempo:"));
+        d.users.forEach(function (u) {
+          results.append(h("div", { class: "card person" }, avatar(u.name),
+            h("div", { class: "person-info" }, h("a", { href: "#/u/" + u.username }, u.name),
+              h("span", {}, "@" + u.username + (u.follows_me ? " · segue você" : "")),
+              place(u) ? h("span", {}, place(u)) : null),
+            followButton(u)));
+        });
+      }).catch(function (e) { results.replaceChildren(h("p", { class: "error-text" }, e.message)); });
+    }
+    search.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(load, 300); });
+    view.append(h("h1", { class: "view-title" }, "Pessoas"), search, results);
+    return load();
+  }
+
+  function renderProfile(username) {
+    return api("/users/" + encodeURIComponent(username)).then(function (d) {
+      var u = d.user;
+      var followersEl = h("b", {}, u.followers);
+      var actions = h("div", { class: "profile-actions" });
+      if (u.is_me) {
+        actions.append(h("a", { class: "btn ghost", href: "#/conta", style: "display:inline-flex;align-items:center" }, "Editar perfil"));
+      } else if (u.is_blocked) {
+        actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () {
+          api("/users/" + u.username + "/block", { method: "DELETE" }).then(function () {
+            toast("Pessoa desbloqueada."); route();
+          }).catch(function (e) { toast(e.message); });
+        } }, "Desbloquear"));
+      } else {
+        actions.append(followButton(u, function () {
+          followersEl.textContent = Number(followersEl.textContent) + (u.is_following ? 1 : -1);
+          setTimeout(route, 350);
+        }));
+        if (u.can_message) {
+          actions.append(h("a", { class: "btn", href: "#/mensagens/" + u.username, style: "display:inline-flex;align-items:center" }, "💬 Mensagem"));
+        }
+        actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () {
+          reportDialog("user", u.id);
+        } }, "Denunciar"));
+        actions.append(h("button", { class: "btn danger", type: "button", onclick: function () {
+          if (!window.confirm("Bloquear " + u.name + "? Vocês deixarão de ver um ao outro e não poderão trocar mensagens.")) return;
+          api("/users/" + u.username + "/block", { method: "POST" }).then(function () {
+            toast("Pessoa bloqueada."); window.location.hash = "#/pessoas";
+          }).catch(function (e) { toast(e.message); });
+        } }, "Bloquear"));
+      }
+      view.append(h("div", { class: "card profile-head" },
+        h("div", { class: "profile-top" }, avatar(u.name, "avatar-lg"),
+          h("div", {}, h("h1", {}, u.name), h("span", { class: "muted" }, "@" + u.username))),
+        u.bio ? h("p", { class: "profile-bio" }, u.bio) : null,
+        place(u) ? h("p", { class: "profile-facts" }, place(u)) : null,
+        h("div", { class: "stats" },
+          h("div", {}, h("b", {}, u.posts), "publicações"),
+          h("div", {}, followersEl, "seguidores"),
+          h("div", {}, h("b", {}, u.following), "seguindo")),
+        actions));
+      if (u.is_blocked) {
+        view.append(h("p", { class: "empty" }, "Você bloqueou esta pessoa. Desbloqueie para ver o perfil novamente."));
+      } else {
+        if (!u.is_me && !u.can_message) {
+          view.append(h("p", { class: "muted", style: "font-size:13px;text-align:center;margin:0 0 12px" },
+            u.follows_me
+              ? "Siga de volta para vocês poderem conversar no privado."
+              : "Sigam-se mutuamente para conversar no privado."));
+        }
+        view.append(feedList({ author: u.username }, u.is_me ? "Você ainda não publicou nada." : "Nenhuma publicação ainda.").el);
+      }
+    });
+  }
+
+  function renderAccount() {
+    var errBox = h("p", { class: "error-text", hidden: true });
+    var f = {};
+    function field(id, label, el) { f[id] = el; return h("div", { class: "field" }, h("label", { for: id }, label), el, h("p", { class: "error-text", "data-err": id, hidden: true })); }
+
+    var bio = h("textarea", { id: "bio", rows: "3", maxlength: "280" }); bio.value = me.bio || "";
+    var counter = h("div", { class: "counter" }, (me.bio || "").length + "/280");
+    bio.addEventListener("input", function () { counter.textContent = bio.value.length + "/280"; });
+    var state = h("select", { id: "state" }, h("option", { value: "" }, "—"), UFS.map(function (u) { return h("option", { value: u }, u); }));
+    state.value = me.state || "";
+    var name = h("input", { id: "name", type: "text", maxlength: "80", value: me.name });
+    var city = h("input", { id: "city", type: "text", maxlength: "100", value: me.city || "" });
+    var church = h("input", { id: "church_name", type: "text", maxlength: "160", value: me.church_name || "" });
+
+    var save = h("button", { class: "submit small", type: "submit" }, "Salvar alterações");
+    var form = h("form", { class: "card panel-form", novalidate: true },
+      h("h2", { style: "margin:0 0 14px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Meu perfil"),
+      field("name", "Nome", name),
+      h("div", { class: "field" }, h("label", { for: "bio" }, "Sobre você"), bio, counter, h("p", { class: "error-text", "data-err": "bio", hidden: true })),
+      h("div", { class: "field row-2" }, h("div", {}, h("label", { for: "city" }, "Cidade"), city), h("div", {}, h("label", { for: "state" }, "UF"), state)),
+      field("church_name", "Sua igreja", church), errBox, save);
+    f.bio = bio; f.state = state; f.city = city;
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      form.querySelectorAll("[data-err]").forEach(function (p) { p.hidden = true; });
+      errBox.hidden = true; save.disabled = true;
+      api("/me", { method: "PATCH", body: { name: name.value, bio: bio.value, city: city.value, state: state.value, church_name: church.value } })
+        .then(function (d) { me = d.user; toast("Perfil atualizado."); })
+        .catch(function (err) {
+          var shown = false;
+          Object.keys(err.fields || {}).forEach(function (k) {
+            var p = form.querySelector('[data-err="' + k + '"]');
+            if (p) { p.textContent = err.fields[k]; p.hidden = false; shown = true; }
+          });
+          if (!shown) { errBox.textContent = err.message; errBox.hidden = false; }
+        }).then(function () { save.disabled = false; });
+    });
+
+    var delBtn = h("button", { class: "btn danger", type: "button", onclick: function () {
+      modal("Excluir minha conta", function (close) {
+        var pw = h("input", { id: "del-pw", type: "password", autocomplete: "current-password" });
+        var err = h("p", { class: "error-text", hidden: true });
+        var go = h("button", { class: "btn danger", type: "button" }, "Excluir definitivamente");
+        go.addEventListener("click", function () {
+          go.disabled = true; err.hidden = true;
+          api("/me", { method: "DELETE", body: { password: pw.value } })
+            .then(function () { window.location.replace("/"); })
+            .catch(function (e) { err.textContent = e.message; err.hidden = false; go.disabled = false; });
+        });
+        return h("div", {},
+          h("p", { style: "margin:0;line-height:1.6;color:#657487" }, "Seu perfil, publicações e comentários serão apagados para sempre. Isso não pode ser desfeito."),
+          h("label", { for: "del-pw" }, "Confirme sua senha"), pw, err,
+          h("div", { class: "modal-actions" }, h("button", { class: "btn ghost", type: "button", onclick: close }, "Cancelar"), go));
+      });
+    } }, "Excluir minha conta");
+
+    view.append(h("h1", { class: "view-title" }, "Minha conta"), form,
+      h("section", { class: "card danger-zone" }, h("h2", {}, "Excluir conta"),
+        h("p", {}, "Você pode apagar sua conta e todos os seus dados a qualquer momento."), delBtn),
+      h("p", { class: "muted", style: "font-size:13px;text-align:center" },
+        h("a", { href: "/termos.html", target: "_blank", rel: "noopener" }, "Termos de Uso"), " · ",
+        h("a", { href: "/privacidade.html", target: "_blank", rel: "noopener" }, "Política de Privacidade"), " · ",
+        h("a", { href: "/diretrizes.html", target: "_blank", rel: "noopener" }, "Diretrizes da Comunidade")));
+    return Promise.resolve();
+  }
+
+  // ---------- rotas ----------
+
+  var seq = 0;
+  function route() {
+    var mine = ++seq;
+    var parts = window.location.hash.replace(/^#\/?/, "").split("/");
+    var page = parts[0] || "home";
+    if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+    var tab = { home: "home", biblia: "biblia", grupos: "grupos", grupo: "grupos", pessoas: "pessoas", mensagens: "mensagens", perfil: "perfil", u: "perfil", conta: "perfil", notificacoes: "home", post: "home" }[page] || "home";
+    if (page === "u" && decodeURIComponent(parts[1] || "") !== me.username) tab = "pessoas";
+    document.querySelectorAll(".tabs a").forEach(function (a) {
+      a.classList.toggle("active", a.dataset.tab === tab);
+      if (a.dataset.tab === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    view = h("div", {});
+    mount.replaceChildren(view);
+    window.scrollTo(0, 0);
+
+    var job;
+    switch (page) {
+      case "biblia": job = renderBible(); break;
+      case "notificacoes": job = renderNotifications(); break;
+      case "mensagens":
+        job = parts[1] ? renderChat(decodeURIComponent(parts[1])) : renderConversations();
+        break;
+      case "post": job = renderPost(parts[1] || ""); break;
+      case "grupos": job = renderGroups(); break;
+      case "grupo": job = renderGroup(parts[1] || ""); break;
+      case "pessoas": job = renderPeople(); break;
+      case "perfil": window.location.replace("#/u/" + me.username); return;
+      case "u": job = renderProfile(decodeURIComponent(parts[1] || "")); break;
+      case "conta": job = renderAccount(); break;
+      default: job = renderHome();
+    }
+    job.catch(function (e) {
+      if (mine !== seq) return;
+      view.append(h("p", { class: "empty" }, e.status === 404 ? "Não encontramos o que você procurava." : (e.message || "Algo deu errado.")),
+        h("p", { style: "text-align:center" }, h("a", { class: "text-link", href: "#/" }, "Voltar ao início")));
+    });
+  }
+
+  // ---------- início ----------
+
+  document.getElementById("logout").addEventListener("click", function () {
+    fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" })
+      .catch(function () {}).then(function () { window.location.replace("/"); });
+  });
+
+  api("/auth/me").then(function (d) {
+    me = d.user;
+    if (me.is_admin) document.getElementById("admin-link").hidden = false;
+    refreshBadges();
+    setInterval(refreshBadges, 30000);
+    window.addEventListener("hashchange", route);
+    route();
+  }).catch(function () { window.location.replace("/entrar.html"); });
+})();
