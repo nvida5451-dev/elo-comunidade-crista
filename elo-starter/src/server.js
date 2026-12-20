@@ -24,7 +24,17 @@ const isProduction = process.env.NODE_ENV === "production";
 // O Render fica atrás de um proxy: necessário para cookies "secure" e para limitar requisições por IP corretamente.
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
-app.use(helmet());
+// CSP do helmet liberando blob: nas imagens e na mídia: a foto de perfil
+// é lida no aparelho (URL blob/data) antes do envio, e a videochamada usa
+// fluxos de mídia locais. Sem isso o navegador bloqueia a leitura da foto.
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      imgSrc: ["'self'", "data:", "blob:"],
+      mediaSrc: ["'self'", "blob:"]
+    }
+  }
+}));
 // A foto de perfil chega como data URL (até ~400 KB): limite maior só nessa rota.
 app.use("/api/me/avatar", express.json({ limit: "600kb" }));
 app.use(express.json({ limit: "100kb" }));

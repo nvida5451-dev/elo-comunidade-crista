@@ -1,36 +1,21 @@
-ELO v0.3.0 — foto de perfil e videochamada
+ELO v0.3.1 — correção da foto de perfil
 
-O QUE TEM DE NOVO
-1. Foto de perfil: em "Minha conta" você adiciona, troca ou remove sua
-   foto. Ela aparece nas publicações, comentários, pessoas, conversas,
-   notificações e no seu perfil. Sem foto, continua a inicial colorida.
-2. Videochamada 1:1: botão "📹 Videochamada" na conversa e no perfil
-   de quem se segue mutuamente (mesma regra das mensagens). Quem
-   recebe vê o aviso "está ligando" em qualquer tela, com Aceitar e
-   Recusar. Na chamada dá para silenciar o microfone, desligar a
-   câmera e desligar. A chamada NÃO é gravada e é só entre duas
-   pessoas (sem chamada em grupo).
+O QUE MUDOU
+- Corrigida a leitura da imagem da foto de perfil: a política de
+  segurança do site bloqueava a leitura da foto no aparelho
+  ("Não consegui ler essa imagem"), e agora a foto é lida de um jeito
+  que funciona no Android. Videochamada e o resto seguem iguais à v0.3.0.
 
-COMO SUBIR (igual às outras vezes)
+PARA SUBIR (mesmo jeito de antes)
 1. Extraia este zip numa pasta vazia.
-2. Abra o repositório no GitHub e clique em "Add file" > "Upload files".
-3. Arraste a pasta "elo-starter" INTEIRA (não os arquivos de dentro,
-   nem o zip fechado) e clique em "Commit changes".
-4. Espere o deploy no Render terminar. A migração nova (foto e
-   chamadas) roda sozinha na subida do servidor; não precisa mexer
-   no banco nem nas variáveis.
+2. No GitHub (nvida5451-dev/elo-comunidade-crista):
+   Add file > Upload files, arraste a pasta elo-starter INTEIRA
+   (não os arquivos de dentro, nem o zip fechado).
+3. Clique em Commit changes e espere o deploy no Render.
+   Não precisa mexer em banco nem em variáveis.
 
-COMO TESTAR
-Foto: entre no ELO > Minha conta > Adicionar foto > escolha uma
-imagem. Confira se ela aparece no seu perfil e numa publicação.
-Depois teste "Remover foto" se quiser.
-
-Videochamada: precisa de outra pessoa com conta no ELO, e vocês
-precisam se seguir mutuamente. Abra a conversa com ela (ou o perfil)
-e toque em "📹 Videochamada". O navegador vai pedir permissão para
-câmera e microfone — permita nos dois aparelhos. A outra pessoa
-recebe o aviso e toca em "Aceitar".
-
-Se a chamada não conectar: em algumas redes (principalmente 4G/5G de
-certas operadoras) a conexão direta pode falhar. Tentem no Wi-Fi.
-Isso é uma limitação conhecida desta versão.
+PARA TESTAR
+- ELO > Minha conta > Adicionar foto > escolha uma foto da galeria.
+  Ela deve aparecer na prévia, no seu perfil e nas publicações.
+- Se o navegador mostrar a versão antiga, feche e reabra a página
+  do ELO depois do deploy terminar.

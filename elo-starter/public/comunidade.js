@@ -968,37 +968,47 @@
     });
     fileInput.addEventListener("change", function () {
       var file = fileInput.files && fileInput.files[0];
-      fileInput.value = "";
       if (!file) return;
-      if (!/^image\//.test(file.type)) { toast("Escolha um arquivo de imagem."); return; }
-      if (file.size > 15 * 1024 * 1024) { toast("Imagem grande demais. Escolha uma menor."); return; }
+      if (!/^image\//.test(file.type)) { toast("Escolha um arquivo de imagem."); fileInput.value = ""; return; }
+      if (file.size > 15 * 1024 * 1024) { toast("Imagem grande demais. Escolha uma menor."); fileInput.value = ""; return; }
       changeBtn.disabled = true;
       changeBtn.textContent = "Enviando…";
-      var url = URL.createObjectURL(file);
-      var img = new Image();
-      img.onload = function () {
-        URL.revokeObjectURL(url);
-        // Recorta um quadrado do centro e reduz para no máximo 512x512.
-        var side = Math.min(img.naturalWidth, img.naturalHeight);
-        var size = Math.min(512, side);
-        var canvas = document.createElement("canvas");
-        canvas.width = size; canvas.height = size;
-        canvas.getContext("2d").drawImage(img,
-          (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side,
-          0, 0, size, size);
-        var dataUrl = canvas.toDataURL("image/jpeg", 0.85);
-        api("/me/avatar", { method: "PUT", body: { avatar: dataUrl } }).then(function () {
-          me.has_avatar = true; avatarVersion = Date.now(); drawPreview();
-          toast("Foto de perfil atualizada! 📸");
-        }).catch(function (e) { toast(e.message); drawPreview(); })
-          .then(function () { changeBtn.disabled = false; });
-      };
-      img.onerror = function () {
-        URL.revokeObjectURL(url);
+      // Lê o arquivo como data URL (FileReader): funciona no Android e
+      // não depende de URL blob. Só limpa o input depois de ler, porque
+      // limpar antes pode invalidar o arquivo escolhido em alguns
+      // navegadores.
+      var reader = new FileReader();
+      reader.onerror = function () {
+        fileInput.value = "";
         toast("Não consegui ler essa imagem. Tente outra.");
         changeBtn.disabled = false; drawPreview();
       };
-      img.src = url;
+      reader.onload = function () {
+        fileInput.value = "";
+        var img = new Image();
+        img.onload = function () {
+          // Recorta um quadrado do centro e reduz para no máximo 512x512.
+          var side = Math.min(img.naturalWidth, img.naturalHeight);
+          var size = Math.min(512, side);
+          var canvas = document.createElement("canvas");
+          canvas.width = size; canvas.height = size;
+          canvas.getContext("2d").drawImage(img,
+            (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side,
+            0, 0, size, size);
+          var dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+          api("/me/avatar", { method: "PUT", body: { avatar: dataUrl } }).then(function () {
+            me.has_avatar = true; avatarVersion = Date.now(); drawPreview();
+            toast("Foto de perfil atualizada! 📸");
+          }).catch(function (e) { toast(e.message); drawPreview(); })
+            .then(function () { changeBtn.disabled = false; });
+        };
+        img.onerror = function () {
+          toast("Não consegui ler essa imagem. Tente outra.");
+          changeBtn.disabled = false; drawPreview();
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
     });
     drawPreview();
     var photoCard = h("section", { class: "card photo-card" },
