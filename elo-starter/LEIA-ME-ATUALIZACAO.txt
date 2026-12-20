@@ -1,0 +1,32 @@
+ELO v0.2.1 — correções do checkbox e do e-mail (pacote corrigido)
+
+O QUE MUDOU NESTE PACOTE
+No GitHub, o código do ELO fica dentro da pasta elo-starter, e é de lá
+que o Render publica o site. Por isso este zip já traz a pasta
+elo-starter pronta: assim a correção cai no lugar certo.
+
+COMO SUBIR (importante, é diferente do pacote anterior)
+1. Extraia este zip.
+2. No GitHub, na página principal do repositório (onde aparece a pasta
+   elo-starter), clique em Add file > Upload files.
+3. Arraste a PASTA elo-starter inteira (não os arquivos de dentro dela,
+   e não o zip fechado). O GitHub substitui os arquivos de mesmo nome.
+4. Clique em Commit changes.
+
+O QUE A VERSÃO 0.2.1 CORRIGE
+1. Checkbox dos acordos: a caixinha marcada agora aparece preenchida.
+2. E-mail pela API do Brevo (HTTPS): o plano gratuito do Render bloqueia
+   as portas de SMTP, por isso dava "Connection timeout".
+
+PARA O E-MAIL FUNCIONAR DE VERDADE (antes do commit)
+1. No Brevo: confirme o e-mail remetente em
+   Settings > Senders & IPs > Senders.
+2. No Brevo: Settings > SMTP & API > API keys > gere uma chave de API
+   (começa com xkeysib-). Não é a chave SMTP.
+3. No Render, serviço do ELO > Environment, adicione:
+     BREVO_API_KEY = a chave gerada (cole só lá, não mande para ninguém)
+     MAIL_FROM = ELO <seu-email-remetente-confirmado>
+     APP_URL = https://elo-comunidade-crista.onrender.com
+4. Suba a pasta elo-starter no GitHub como explicado acima e faça o commit.
+5. Depois do deploy, na tela de login clique em "Confirmar e-mail" /
+   reenviar link, e confira sua caixa de entrada (e o spam).
