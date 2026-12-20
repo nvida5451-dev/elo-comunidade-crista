@@ -86,12 +86,31 @@ app.get("/admin", requireAdminPage, (_req, res) => {
 });
 
 // Digital Asset Links do app Android (TWA): precisa ser público em
-// /.well-known/assetlinks.json. Rota explícita porque o express.static
-// ignora pastas começadas com ponto por padrão.
+// /.well-known/assetlinks.json para tirar a barra de endereço do app.
+// O JSON vai embutido no código (sem ler arquivo do disco), porque a
+// pasta .well-known pode não acompanhar o upload. Impressão digital
+// em letras maiúsculas, como o Android exige.
+const ASSETLINKS = [
+  {
+    relation: ["delegate_permission/common.handle_all_urls"],
+    target: {
+      namespace: "android_app",
+      package_name: "app.onrender.comunidade_crista.twa",
+      sha256_cert_fingerprints: ["02:2A:1E:D9:FE:B0:E6:C9:82:6D:F9:9C:58:35:0B:77:89:A7:1A:D5:1F:14:2F:40:44:9F:91:D5:8C:02:78:C1"]
+    }
+  },
+  {
+    relation: ["delegate_permission/common.handle_all_urls"],
+    target: {
+      namespace: "android_app",
+      package_name: "com.onrender.comunidade_crista.twa",
+      sha256_cert_fingerprints: ["02:2A:1E:D9:FE:B0:E6:C9:82:6D:F9:9C:58:35:0B:77:89:A7:1A:D5:1F:14:2F:40:44:9F:91:D5:8C:02:78:C1"]
+    }
+  }
+];
 app.get("/.well-known/assetlinks.json", (_req, res) => {
-  res.set("Content-Type", "application/json; charset=utf-8");
   res.set("Cache-Control", "public, max-age=3600");
-  res.sendFile(path.join(__dirname, "..", "public", ".well-known", "assetlinks.json"));
+  res.type("application/json").status(200).send(JSON.stringify(ASSETLINKS));
 });
 
 app.use(express.static(path.join(__dirname, "..", "public"), {

@@ -1,15 +1,16 @@
-ELO v0.4.1 — assetlinks do app Android (TWA) + tudo da v0.4.0
+ELO v0.4.2 — assetlinks embutido no código (correção)
 
 O QUE MUDOU
-- Criado public/.well-known/assetlinks.json com os dois pacotes do app
-  Android (app.onrender.comunidade_crista.twa e
-  com.onrender.comunidade_crista.twa) e a impressão digital informada.
-- O servidor entrega esse arquivo publicamente em
-  /.well-known/assetlinks.json (rota explícita, porque pastas com ponto
-  são ignoradas pelo servidor de arquivos por padrão). É isso que tira
-  a barra de endereço do app Android (TWA).
-- Inclui também tudo da v0.4.0: seguidores/seguindo/publicações
-  clicáveis, página Apoie o ELO e PWA (manifest, sw.js, ícones).
+- A rota /.well-known/assetlinks.json agora responde com o JSON
+  embutido direto no código do servidor, sem ler arquivo do disco.
+  (Na v0.4.1 a pasta .well-known não acompanhou o upload e a rota
+  retornava erro interno em produção.)
+- Mantidos os dois pacotes do app Android
+  (app.onrender.comunidade_crista.twa e
+  com.onrender.comunidade_crista.twa), com a impressão digital em
+  letras MAIÚSCULAS, como o Android exige.
+- Inclui tudo da v0.4.0: seguidores/seguindo/publicações clicáveis,
+  página Apoie o ELO e PWA (manifest, sw.js, ícones).
 
 PARA SUBIR (mesmo jeito de antes)
 1. Extraia este zip numa pasta vazia.
@@ -19,7 +20,7 @@ PARA SUBIR (mesmo jeito de antes)
 
 PARA CONFERIR DEPOIS DO DEPLOY
 - Abra https://elo-comunidade-crista.onrender.com/.well-known/assetlinks.json
-  Tem que mostrar o conteúdo JSON dos dois pacotes.
-- Depois reinstale/atualize o app Android: a barra de endereço deve sumir.
-  (O Android pode levar um tempo para reverificar; se não sumir na hora,
-  limpe os dados do app ou reinstale.)
+  Tem que mostrar o JSON dos dois pacotes, com a impressão digital em
+  maiúsculas.
+- Depois reinstale/atualize o app Android: a barra de endereço deve
+  sumir. Se não sumir na hora, limpe os dados do app ou reinstale.
