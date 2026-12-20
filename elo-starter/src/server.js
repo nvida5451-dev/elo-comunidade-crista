@@ -85,6 +85,15 @@ app.get("/admin", requireAdminPage, (_req, res) => {
   res.sendFile(path.join(__dirname, "..", "views", "admin.html"));
 });
 
+// Digital Asset Links do app Android (TWA): precisa ser público em
+// /.well-known/assetlinks.json. Rota explícita porque o express.static
+// ignora pastas começadas com ponto por padrão.
+app.get("/.well-known/assetlinks.json", (_req, res) => {
+  res.set("Content-Type", "application/json; charset=utf-8");
+  res.set("Cache-Control", "public, max-age=3600");
+  res.sendFile(path.join(__dirname, "..", "public", ".well-known", "assetlinks.json"));
+});
+
 app.use(express.static(path.join(__dirname, "..", "public"), {
   setHeaders(res, filePath) {
     if (filePath.endsWith("sw.js")) {

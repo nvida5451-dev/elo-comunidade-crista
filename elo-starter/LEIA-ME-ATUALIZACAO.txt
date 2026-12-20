@@ -1,47 +1,25 @@
-ELO v0.4.0 — seguidores clicáveis, Apoie o ELO e app instalável (PWA)
+ELO v0.4.1 — assetlinks do app Android (TWA) + tudo da v0.4.0
 
 O QUE MUDOU
-1. No perfil, os números agora são clicáveis:
-   - "seguidores" mostra quem segue a pessoa;
-   - "seguindo" mostra quem ela segue;
-   - "publicações" rola até as publicações dela.
-   Tocar numa pessoa da lista abre o perfil dela.
-2. Nova página "💛 Apoie o ELO" (botão no rodapé da comunidade):
-   contribuição voluntária, de qualquer valor, para manter o ELO
-   no ar. Veja abaixo como ativar a sua chave Pix.
-3. O ELO virou aplicativo instalável (PWA): dá para colocar na tela
-   inicial do celular com ícone próprio, abrindo em tela cheia.
+- Criado public/.well-known/assetlinks.json com os dois pacotes do app
+  Android (app.onrender.comunidade_crista.twa e
+  com.onrender.comunidade_crista.twa) e a impressão digital informada.
+- O servidor entrega esse arquivo publicamente em
+  /.well-known/assetlinks.json (rota explícita, porque pastas com ponto
+  são ignoradas pelo servidor de arquivos por padrão). É isso que tira
+  a barra de endereço do app Android (TWA).
+- Inclui também tudo da v0.4.0: seguidores/seguindo/publicações
+  clicáveis, página Apoie o ELO e PWA (manifest, sw.js, ícones).
 
 PARA SUBIR (mesmo jeito de antes)
 1. Extraia este zip numa pasta vazia.
 2. No GitHub (nvida5451-dev/elo-comunidade-crista):
-   Add file > Upload files, arraste a pasta elo-starter INTEIRA
-   (não os arquivos de dentro, nem o zip fechado).
+   Add file > Upload files, arraste a pasta elo-starter INTEIRA.
 3. Clique em Commit changes e espere o deploy no Render.
-   Não precisa mexer no banco.
 
-COMO ATIVAR O "APOIE O ELO" (sua chave Pix)
-A página já existe, mas só mostra a chave depois que você configurar:
-1. No Render, abra o serviço do ELO > Environment.
-2. Adicione a variável:
-     APOIO_PIX_CHAVE = a sua chave Pix (a que recebe as contribuições)
-   Se quiser, adicione também:
-     APOIO_LINK = link externo de contribuição (começando com https://)
-3. Salve e espere o Render reiniciar.
-IMPORTANTE: a chave Pix vai SÓ no Render. Não coloque no GitHub
-e não precisa mandar para ninguém pela conversa.
-Enquanto não configurar, a página avisa honestamente que o apoio
-ainda está sendo preparado.
-
-COMO TESTAR
-- Seguidores: abra seu perfil e toque em "seguidores", "seguindo"
-  e "publicações".
-- Apoie: toque em "💛 Apoie o ELO" no rodapé da comunidade.
-  Depois de configurar a chave, confira se ela aparece certinha
-  e se o botão "Copiar chave Pix" funciona.
-- Instalar no Android: abra o ELO no Chrome do celular, toque nos
-  três pontinhos (⋮) e escolha "Instalar app" ou
-  "Adicionar à tela inicial". O ícone do ELO aparece junto dos
-  outros aplicativos e abre em tela cheia.
-  Se a opção não aparecer de primeira, feche e reabra o site
-  depois do deploy terminar.
+PARA CONFERIR DEPOIS DO DEPLOY
+- Abra https://elo-comunidade-crista.onrender.com/.well-known/assetlinks.json
+  Tem que mostrar o conteúdo JSON dos dois pacotes.
+- Depois reinstale/atualize o app Android: a barra de endereço deve sumir.
+  (O Android pode levar um tempo para reverificar; se não sumir na hora,
+  limpe os dados do app ou reinstale.)
