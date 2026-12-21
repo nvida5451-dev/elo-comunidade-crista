@@ -357,3 +357,23 @@ img,video,canvas,svg{max-width:100%}
   .tabs a{font-size:10.5px}
   .top-tabs a{font-size:13px;gap:5px}
 }
+
+/* v0.5.3 — câmera dentro do ELO (tirar foto / gravar vídeo) e os
+   dois botões de escolha (câmera + galeria) em todo lugar de upload.
+   Tudo cabe na largura do celular, sem rolagem horizontal. */
+.media-pick{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
+.media-pick .btn{flex:1 1 140px;min-height:48px;font-size:14px;display:inline-flex;align-items:center;justify-content:center}
+.media-chosen{margin-top:10px;max-width:100%}
+.media-chosen img,.media-chosen video{width:100%;max-height:320px;object-fit:cover;border-radius:12px;display:block;background:#000}
+.camera-overlay{position:fixed;inset:0;z-index:95;background:#0b1a2b;color:#fff;display:flex;flex-direction:column;padding:12px;box-sizing:border-box;max-width:100vw;overflow:hidden}
+.camera-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;max-width:100%}
+.camera-live{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.camera-media{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;border-radius:12px;background:#000}
+.camera-mirror{transform:scaleX(-1)}
+.camera-counter{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;font:700 16px "DM Sans",sans-serif;padding:6px 14px;border-radius:999px;white-space:nowrap}
+.camera-counter-warn{background:#b3372f}
+.camera-status{margin:10px 0 0;text-align:center;font:600 15px "DM Sans",sans-serif;line-height:1.5;overflow-wrap:anywhere}
+.camera-message{flex:1;display:flex;align-items:center;justify-content:center;padding:0 8px}
+.camera-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding-bottom:env(safe-area-inset-bottom,0)}
+.camera-controls .camera-btn{flex:1 1 120px;min-height:52px;font-size:15px}
+.camera-controls .camera-main{background:#c9971c;border-color:#c9971c;color:#142a43}

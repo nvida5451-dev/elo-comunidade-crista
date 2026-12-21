@@ -160,6 +160,31 @@
     return close;
   }
 
+  // Câmera dentro do ELO (v0.5.3): em todo lugar de upload, dois
+  // botões — tirar foto/gravar vídeo aqui dentro ou escolher da
+  // galeria. O arquivo capturado entra no mesmo fluxo de publicação.
+  function mediaPickRow(items) {
+    return h("div", { class: "media-pick" }, items.map(function (it) {
+      return h("button", { class: "btn" + (it.ghost ? " ghost" : ""), type: "button",
+        onclick: it.onclick }, it.label);
+    }));
+  }
+  function openCamera(kind, opts, onFile, galleryInput) {
+    opts = opts || {};
+    if (window.EloCamera) {
+      window.EloCamera.open({
+        kind: kind,
+        maxSeconds: opts.maxSeconds || 60,
+        facing: opts.facing,
+        title: opts.title,
+        onFile: onFile,
+        onGallery: function () { galleryInput.click(); }
+      });
+    } else {
+      galleryInput.click();
+    }
+  }
+
   function place(u) {
     var parts = [];
     if (u.city) parts.push(u.city + (u.state ? "/" + u.state : ""));
@@ -859,15 +884,42 @@
 
   function storyUploadDialog(onDone) {
     modal("Novo story", function (close) {
-      var file = h("input", { type: "file",
+      var file = h("input", { type: "file", hidden: true,
         accept: "image/jpeg,image/png,image/webp,video/mp4,video/webm",
         "aria-label": "Foto ou vídeo do story" });
       var caption = h("input", { type: "text", maxlength: "280",
         placeholder: "Legenda (opcional)", "aria-label": "Legenda" });
       var err = h("p", { class: "error-text", hidden: true });
+      var chosen = null; // { file, duration } — câmera ou galeria
+      var chosenBox = h("div", { class: "media-chosen" });
+      function setChosen(f, duration) {
+        chosen = f ? { file: f, duration: duration || null } : null;
+        chosenBox.replaceChildren();
+        err.hidden = true;
+        if (!f) return;
+        var url = URL.createObjectURL(f);
+        chosenBox.append(/^video\//.test(f.type)
+          ? h("video", { src: url, controls: true, playsinline: true, preload: "metadata" })
+          : h("img", { src: url, alt: "Prévia do story" }));
+      }
+      file.addEventListener("change", function () {
+        setChosen(file.files && file.files[0], null);
+        file.value = "";
+      });
+      var pickRow = mediaPickRow([
+        { label: "📷 Tirar foto", onclick: function () {
+            openCamera("photo", { title: "Tirar foto do story" },
+              function (f) { setChosen(f, null); }, file);
+          } },
+        { label: "🎥 Gravar vídeo", onclick: function () {
+            openCamera("video", { title: "Gravar vídeo do story", maxSeconds: 60 },
+              function (f, meta) { setChosen(f, meta && meta.duration); }, file);
+          } },
+        { label: "🖼️ Escolher da galeria", ghost: true, onclick: function () { file.click(); } }
+      ]);
       var send = h("button", { class: "btn", type: "button" }, "Publicar story");
       send.addEventListener("click", function () {
-        var f = file.files && file.files[0];
+        var f = chosen && chosen.file;
         err.hidden = true;
         if (!f) { err.textContent = "Escolha uma foto ou vídeo."; err.hidden = false; return; }
         var isVideo = /^video\/(mp4|webm)$/.test(f.type);
@@ -899,16 +951,19 @@
           });
         }
         if (isVideo) {
+          // Vídeo gravado aqui dentro já vem com a duração medida
+          // (o arquivo WebM gravado nem sempre traz duração legível).
+          if (chosen.duration) { upload(f, f.type, chosen.duration); return; }
           var probe = document.createElement("video");
           probe.preload = "metadata";
           var url = URL.createObjectURL(f);
           probe.onloadedmetadata = function () {
             URL.revokeObjectURL(url);
-            if (probe.duration > 61) {
+            if (isFinite(probe.duration) && probe.duration > 61) {
               err.textContent = "O vídeo precisa ter no máximo 60 segundos.";
               err.hidden = false; return;
             }
-            upload(f, f.type, probe.duration);
+            upload(f, f.type, isFinite(probe.duration) ? probe.duration : 0);
           };
           probe.onerror = function () {
             URL.revokeObjectURL(url);
@@ -943,7 +998,7 @@
       return h("div", {},
         h("p", { class: "muted", style: "margin:0 0 12px" },
           "Foto ou vídeo de até 60 segundos. O story some sozinho em 24 horas."),
-        h("div", { class: "field" }, h("label", {}, "Foto ou vídeo"), file),
+        h("div", { class: "field" }, h("label", {}, "Foto ou vídeo"), pickRow, file, chosenBox),
         h("div", { class: "field" }, h("label", {}, "Legenda"), caption),
         err,
         h("div", { class: "modal-actions" },
@@ -1868,7 +1923,27 @@
     }
 
     function uploadCard(trust) {
-      var file = h("input", { type: "file", accept: "video/mp4,video/webm", "aria-label": "Arquivo do vídeo" });
+      var file = h("input", { type: "file", hidden: true, accept: "video/mp4,video/webm", "aria-label": "Arquivo do vídeo" });
+      var chosen = null; // { file, duration } — câmera ou galeria
+      var chosenBox = h("div", { class: "media-chosen" });
+      function setChosen(f, duration) {
+        chosen = f ? { file: f, duration: duration || null } : null;
+        chosenBox.replaceChildren();
+        if (!f) return;
+        chosenBox.append(h("video", { src: URL.createObjectURL(f),
+          controls: true, playsinline: true, preload: "metadata" }));
+      }
+      file.addEventListener("change", function () {
+        setChosen(file.files && file.files[0], null);
+        file.value = "";
+      });
+      var pickRow = mediaPickRow([
+        { label: "🎥 Gravar vídeo", onclick: function () {
+            openCamera("video", { title: "Gravar Reel", maxSeconds: 60 },
+              function (f, meta) { setChosen(f, meta && meta.duration); }, file);
+          } },
+        { label: "🖼️ Escolher da galeria", ghost: true, onclick: function () { file.click(); } }
+      ]);
       var cat = h("select", { "aria-label": "Categoria" },
         Object.keys(REEL_CATEGORIES).map(function (k) { return h("option", { value: k }, REEL_CATEGORIES[k]); }));
       var caption = h("input", { type: "text", maxlength: "280", placeholder: "Legenda (opcional)", "aria-label": "Legenda" });
@@ -1876,29 +1951,42 @@
       var send = h("button", { class: "btn", type: "button" },
         trust && trust.trusted ? "Publicar vídeo" : "Enviar para aprovação");
       send.addEventListener("click", function () {
-        var f = file.files && file.files[0];
+        var f = chosen && chosen.file;
         err.hidden = true;
-        if (!f) { err.textContent = "Escolha o arquivo do vídeo."; err.hidden = false; return; }
+        if (!f) { err.textContent = "Grave um vídeo ou escolha um da galeria."; err.hidden = false; return; }
         if (!/^video\/(mp4|webm)$/.test(f.type)) {
           err.textContent = "Envie um vídeo MP4 ou WebM."; err.hidden = false; return;
         }
         if (f.size > 20 * 1024 * 1024) {
           err.textContent = "Vídeo grande demais (máximo 20 MB)."; err.hidden = false; return;
         }
+        // Vídeo gravado aqui dentro já vem com a duração medida e
+        // limitada a 60s na gravação (o WebM gravado nem sempre traz
+        // duração legível nos metadados).
+        if (chosen.duration) { doUpload(chosen.duration); return; }
         var probe = document.createElement("video");
         probe.preload = "metadata";
         var url = URL.createObjectURL(f);
         probe.onloadedmetadata = function () {
           URL.revokeObjectURL(url);
-          if (probe.duration > 61) {
+          if (isFinite(probe.duration) && probe.duration > 61) {
             err.textContent = "O vídeo precisa ter no máximo 60 segundos (este tem " +
               Math.round(probe.duration) + "s).";
             err.hidden = false; return;
           }
+          doUpload(isFinite(probe.duration) ? probe.duration : 0);
+        };
+        probe.onerror = function () {
+          URL.revokeObjectURL(url);
+          err.textContent = "Não consegui ler esse vídeo. Tente outro arquivo.";
+          err.hidden = false;
+        };
+        probe.src = url;
+        function doUpload(durationSeconds) {
           send.disabled = true; send.textContent = "Enviando…";
           var qs = "?category=" + encodeURIComponent(cat.value) +
             "&caption=" + encodeURIComponent(caption.value.trim()) +
-            "&duration=" + Math.round(probe.duration || 0);
+            "&duration=" + Math.round(durationSeconds || 0);
           fetch("/api/reels" + qs, {
             method: "POST", credentials: "same-origin",
             headers: { "Content-Type": f.type }, body: f
@@ -1915,13 +2003,7 @@
             send.disabled = false;
             send.textContent = trust && trust.trusted ? "Publicar vídeo" : "Enviar para aprovação";
           });
-        };
-        probe.onerror = function () {
-          URL.revokeObjectURL(url);
-          err.textContent = "Não consegui ler esse vídeo. Tente outro arquivo.";
-          err.hidden = false;
-        };
-        probe.src = url;
+        }
       });
       return h("section", { class: "card panel-form" },
         h("h2", { style: "margin:0 0 10px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Postar um Reel"),
@@ -1931,7 +2013,7 @@
             ? "Sua conta é confiável: o vídeo publica direto. ✅"
             : "Os 3 primeiros posts (foto ou vídeo) passam pela aprovação da moderação; depois de 3 aprovados, sua conta publica direto." +
               (trust ? " Faltam " + trust.missing + " aprovação(ões)." : ""))),
-        h("div", { class: "field" }, h("label", {}, "Vídeo"), file),
+        h("div", { class: "field" }, h("label", {}, "Vídeo"), pickRow, file, chosenBox),
         h("div", { class: "field" }, h("label", {}, "Categoria"), cat),
         h("div", { class: "field" }, h("label", {}, "Legenda"), caption),
         err, send);
@@ -2133,16 +2215,27 @@
             "🚫 Sua conta está bloqueada de postar fotos e vídeos pela moderação. ",
             "Você continua podendo assistir, curtir e comentar."));
       }
-      var file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", "aria-label": "Arquivo da foto" });
+      var file = h("input", { type: "file", hidden: true, accept: "image/jpeg,image/png,image/webp", "aria-label": "Arquivo da foto" });
       var caption = h("input", { type: "text", maxlength: "500", placeholder: "Legenda (opcional)", "aria-label": "Legenda" });
-      var preview = h("div", {});
+      var preview = h("div", { class: "media-chosen" });
       var err = h("p", { class: "error-text", hidden: true });
       var send = h("button", { class: "btn", type: "button" },
         d.trust && d.trust.trusted ? "Publicar foto" : "Enviar para aprovação");
       var prepared = null;
+      var pickRow = mediaPickRow([
+        { label: "📷 Tirar foto", onclick: function () {
+            openCamera("photo", { title: "Tirar foto" },
+              function (f) { handleFile(f); }, file);
+          } },
+        { label: "🖼️ Escolher da galeria", ghost: true, onclick: function () { file.click(); } }
+      ]);
       file.addEventListener("change", function () {
-        prepared = null; preview.replaceChildren(); err.hidden = true;
         var f = file.files && file.files[0];
+        file.value = "";
+        if (f) handleFile(f);
+      });
+      function handleFile(f) {
+        prepared = null; preview.replaceChildren(); err.hidden = true;
         if (!f) return;
         if (!/^image\/(jpeg|png|webp)$/.test(f.type)) {
           err.textContent = "Envie uma foto JPG, PNG ou WebP."; err.hidden = false; return;
@@ -2170,10 +2263,10 @@
           img.src = reader.result;
         };
         reader.readAsDataURL(f);
-      });
+      }
       send.addEventListener("click", function () {
         err.hidden = true;
-        if (!prepared) { err.textContent = "Escolha a foto primeiro."; err.hidden = false; return; }
+        if (!prepared) { err.textContent = "Tire uma foto ou escolha uma da galeria primeiro."; err.hidden = false; return; }
         if (prepared.size > 5 * 1024 * 1024) {
           err.textContent = "Foto grande demais (máximo 5 MB)."; err.hidden = false; return;
         }
@@ -2203,7 +2296,7 @@
             : "Os 3 primeiros posts (foto ou vídeo) passam pela aprovação da moderação; " +
               "depois de 3 aprovados, sua conta publica direto." +
               (d.trust ? " Faltam " + d.trust.missing + " aprovação(ões)." : "")),
-        h("div", { class: "field" }, h("label", {}, "Foto"), file),
+        h("div", { class: "field" }, h("label", {}, "Foto"), pickRow, file),
         preview,
         h("div", { class: "field" }, h("label", {}, "Legenda"), caption),
         err, send);
@@ -2453,11 +2546,15 @@
     var previewWrap = h("span", {});
     var removeBtn = h("button", { class: "btn ghost", type: "button" }, "Remover foto");
     var fileInput = h("input", { type: "file", accept: "image/*", hidden: true, "aria-label": "Escolher foto de perfil" });
-    var changeBtn = h("button", { class: "btn", type: "button" }, "Alterar foto");
+    var camBtn = h("button", { class: "btn", type: "button" }, "📷 Tirar foto");
+    var changeBtn = h("button", { class: "btn ghost", type: "button" }, "🖼️ Escolher da galeria");
+    camBtn.addEventListener("click", function () {
+      openCamera("photo", { title: "Tirar foto de perfil", facing: "user" },
+        function (f) { handleAvatarFile(f); }, fileInput);
+    });
     function drawPreview() {
       previewWrap.replaceChildren(avatar(me.name, me.username, "avatar-lg", me.has_avatar));
       removeBtn.hidden = !me.has_avatar;
-      changeBtn.textContent = me.has_avatar ? "Alterar foto" : "Adicionar foto";
     }
     changeBtn.addEventListener("click", function () { fileInput.click(); });
     removeBtn.addEventListener("click", function () {
@@ -2470,11 +2567,14 @@
     });
     fileInput.addEventListener("change", function () {
       var file = fileInput.files && fileInput.files[0];
+      if (file) handleAvatarFile(file);
+    });
+    function handleAvatarFile(file) {
       if (!file) return;
       if (!/^image\//.test(file.type)) { toast("Escolha um arquivo de imagem."); fileInput.value = ""; return; }
       if (file.size > 15 * 1024 * 1024) { toast("Imagem grande demais. Escolha uma menor."); fileInput.value = ""; return; }
-      changeBtn.disabled = true;
-      changeBtn.textContent = "Enviando…";
+      changeBtn.disabled = true; camBtn.disabled = true;
+      toast("Enviando a foto…");
       // Lê o arquivo como data URL (FileReader): funciona no Android e
       // não depende de URL blob. Só limpa o input depois de ler, porque
       // limpar antes pode invalidar o arquivo escolhido em alguns
@@ -2483,7 +2583,7 @@
       reader.onerror = function () {
         fileInput.value = "";
         toast("Não consegui ler essa imagem. Tente outra.");
-        changeBtn.disabled = false; drawPreview();
+        changeBtn.disabled = false; camBtn.disabled = false; drawPreview();
       };
       reader.onload = function () {
         fileInput.value = "";
@@ -2502,16 +2602,16 @@
             me.has_avatar = true; avatarVersion = Date.now(); drawPreview();
             toast("Foto de perfil atualizada! 📸");
           }).catch(function (e) { toast(e.message); drawPreview(); })
-            .then(function () { changeBtn.disabled = false; });
+            .then(function () { changeBtn.disabled = false; camBtn.disabled = false; });
         };
         img.onerror = function () {
           toast("Não consegui ler essa imagem. Tente outra.");
-          changeBtn.disabled = false; drawPreview();
+          changeBtn.disabled = false; camBtn.disabled = false; drawPreview();
         };
         img.src = reader.result;
       };
       reader.readAsDataURL(file);
-    });
+    }
     drawPreview();
     var photoCard = h("section", { class: "card photo-card" },
       previewWrap,
@@ -2519,7 +2619,8 @@
         h("h2", { style: "margin:0 0 4px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Foto de perfil"),
         h("p", { class: "muted", style: "margin:0;font-size:14px;line-height:1.55" },
           "Aparece para a comunidade nas suas publicações, comentários e perfil."),
-        h("div", { class: "profile-actions" }, changeBtn, removeBtn, fileInput)));
+        h("div", { class: "media-pick" }, camBtn, changeBtn),
+        h("div", { class: "profile-actions" }, removeBtn, fileInput)));
 
     // Botão de moderação: só para a conta administradora, com o
     // número de itens pendentes (foto + vídeo) ao lado.
@@ -2545,7 +2646,12 @@
     // ----- foto de capa -----
     var coverPreview = h("div", {});
     var coverFile = h("input", { type: "file", accept: "image/*", hidden: true, "aria-label": "Escolher foto de capa" });
-    var coverChange = h("button", { class: "btn", type: "button" }, "Alterar capa");
+    var coverCam = h("button", { class: "btn", type: "button" }, "📷 Tirar foto");
+    var coverChange = h("button", { class: "btn ghost", type: "button" }, "🖼️ Escolher da galeria");
+    coverCam.addEventListener("click", function () {
+      openCamera("photo", { title: "Tirar foto de capa" },
+        function (f) { handleCoverFile(f); }, coverFile);
+    });
     var coverRemove = h("button", { class: "btn ghost", type: "button" }, "Remover capa");
     function drawCover() {
       coverPreview.replaceChildren(me.has_cover
@@ -2554,7 +2660,6 @@
               (coverVersion ? "?v=" + coverVersion : "") })
         : h("p", { class: "muted", style: "margin:0" }, "Sem capa ainda. Uma foto larga fica bonita no perfil."));
       coverRemove.hidden = !me.has_cover;
-      coverChange.textContent = me.has_cover ? "Alterar capa" : "Adicionar capa";
     }
     coverChange.addEventListener("click", function () { coverFile.click(); });
     coverRemove.addEventListener("click", function () {
@@ -2566,14 +2671,17 @@
     });
     coverFile.addEventListener("change", function () {
       var file = coverFile.files && coverFile.files[0];
+      if (file) handleCoverFile(file);
+    });
+    function handleCoverFile(file) {
       if (!file) return;
       if (!/^image\//.test(file.type)) { toast("Escolha um arquivo de imagem."); coverFile.value = ""; return; }
       if (file.size > 15 * 1024 * 1024) { toast("Imagem grande demais. Escolha uma menor."); coverFile.value = ""; return; }
-      coverChange.disabled = true; coverChange.textContent = "Enviando…";
+      coverChange.disabled = true; coverCam.disabled = true; toast("Enviando a capa…");
       var reader = new FileReader();
       reader.onerror = function () {
         coverFile.value = ""; toast("Não consegui ler essa imagem. Tente outra.");
-        coverChange.disabled = false; drawCover();
+        coverChange.disabled = false; coverCam.disabled = false; drawCover();
       };
       reader.onload = function () {
         coverFile.value = "";
@@ -2597,17 +2705,18 @@
               me.has_cover = true; coverVersion = Date.now(); drawCover();
               toast("Capa atualizada! 🖼️");
             }).catch(function (e) { toast(e.message); drawCover(); })
-            .then(function () { coverChange.disabled = false; });
+            .then(function () { coverChange.disabled = false; coverCam.disabled = false; });
         };
         img.src = reader.result;
       };
       reader.readAsDataURL(file);
-    });
+    }
     drawCover();
     var coverCard = h("section", { class: "card" },
       h("h2", { style: "margin:0 0 10px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Foto de capa"),
       coverPreview,
-      h("div", { class: "profile-actions" }, coverChange, coverRemove, coverFile));
+      h("div", { class: "media-pick" }, coverCam, coverChange),
+      h("div", { class: "profile-actions" }, coverRemove, coverFile));
 
     // ----- trocar senha -----
     var pwCurrent = h("input", { type: "password", autocomplete: "current-password", "aria-label": "Senha atual" });
