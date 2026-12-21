@@ -1,13 +1,19 @@
-ELO v0.4.10 — menu de baixo corrigido (5 itens)
+ELO v0.4.11 — ícones gigantes de Bíblia/Grupos/Pessoas corrigidos
+
+O QUE ACONTECEU
+- O celular estava com o arquivo de estilos antigo guardado (cache)
+  junto com a tela nova. Sem a regra nova de tamanho, os ícones de
+  Bíblia, Grupos e Pessoas expandiram e cobriram a tela.
 
 O QUE MUDOU
-- A barrinha de baixo agora tem SÓ 5 itens, numa fileira só:
-  Início, Reels, Fotos, Mensagens e Perfil.
-- Bíblia, Grupos e Pessoas foram para uma fileira visível no topo,
-  logo abaixo do cabeçalho. Nada sumiu do app.
-- O item da tela atual fica marcado nas duas fileiras.
-- Todo o resto igual: download do aplicativo, Pix com QR Code,
-  Reels, Fotos e a regra de moderação/confiança.
+- Cada ícone do menu agora tem tamanho fixo de 22px direto na tela,
+  então fica pequeno mesmo se algum cache antigo aparecer.
+- Os arquivos de estilos e scripts ganharam versão no endereço e o
+  aplicativo passou a buscar sempre os mais novos primeiro. Isso
+  evita o problema voltar nas próximas atualizações.
+- Bíblia, Grupos e Pessoas continuam numa fileira discreta no topo;
+  embaixo continuam só 5 itens: Início, Reels, Fotos, Mensagens,
+  Perfil. Todo o resto igual.
 
 PARA SUBIR (mesmo jeito de antes)
 1. Extraia este zip numa pasta vazia.
@@ -16,10 +22,10 @@ PARA SUBIR (mesmo jeito de antes)
 3. Clique em Commit changes e espere o deploy no Render.
 
 PARA CONFERIR NO CELULAR
-- Rodapé mostrando v0.4.10.
-- Embaixo: 5 itens numa fileira só, sem corte e sem segunda fileira.
-- Toque em cada um: Início, Reels, Fotos, Mensagens, Perfil.
-- No topo, abaixo do cabeçalho: Bíblia, Grupos e Pessoas — toque nos
-  três e confira que cada tela abre e o item fica marcado.
-- Se o navegador mostrar o menu antigo, feche e reabra o ELO depois
-  do deploy (cache).
+- Rodapé mostrando v0.4.11.
+- No topo: Bíblia, Grupos e Pessoas pequenos, numa fileira discreta,
+  sem cobrir o conteúdo em nenhuma tela.
+- Embaixo: 5 itens numa fileira só.
+- Se os ícones gigantes insistirem na primeira abertura, feche o
+  ELO por completo e abra de novo (o cache antigo sai na reabertura).
+  Se ainda assim continuar, limpe os dados do aplicativo/Chrome.

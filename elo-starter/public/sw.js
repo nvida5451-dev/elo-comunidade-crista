@@ -8,7 +8,7 @@
 // - Sem internet, mostra um aviso simples em vez da tela de erro
 //   do navegador.
 
-const CACHE = "elo-estatico-v1";
+const CACHE = "elo-estatico-v2";
 const ESTATICOS = [
   "/styles.css",
   "/auth.css",
@@ -66,7 +66,22 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Arquivos estáticos: cache primeiro, atualizando por trás.
+  // CSS/JS: rede primeiro (HTML novo nunca combina com CSS/JS velho,
+  // que já causou ícones gigantes); cache só como reserva sem internet.
+  if (ESTATICOS.includes(url.pathname) && /\.(css|js)$/.test(url.pathname)) {
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        }
+        return response;
+      }).catch(() => caches.match(event.request, { ignoreSearch: true }))
+    );
+    return;
+  }
+
+  // Demais estáticos (ícones, manifest): cache primeiro, atualizando por trás.
   if (ESTATICOS.includes(url.pathname)) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
