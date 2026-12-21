@@ -4,7 +4,7 @@ const bcrypt = require("bcryptjs");
 const pool = require("../db/pool");
 const { requireAuth, attachUser } = require("../middleware/auth");
 const { wrap } = require("../lib/http");
-const { validateProfile, clean } = require("../lib/validation");
+const { validateProfile, validatePassword, clean } = require("../lib/validation");
 const { notify } = require("../lib/notify");
 
 const NOT_BLOCKED = `NOT EXISTS (SELECT 1 FROM blocks b
@@ -50,9 +50,14 @@ router.get("/users/:username", wrap(async (req, res) => {
   const result = await pool.query(
     `SELECT u.id, u.name, u.username, u.bio, u.city, u.state, u.church_name, u.created_at,
        (u.avatar_data IS NOT NULL) AS has_avatar,
+       (u.cover_data IS NOT NULL) AS has_cover,
+       u.is_verified, u.is_commercial,
+       EXISTS (SELECT 1 FROM mutes WHERE muter_id = $2 AND muted_id = u.id) AS is_muted,
        (SELECT COUNT(*) FROM follows WHERE followed_id = u.id)::int AS followers,
        (SELECT COUNT(*) FROM follows WHERE follower_id = u.id)::int AS following,
-       (SELECT COUNT(*) FROM posts WHERE author_id = u.id AND NOT hidden)::int AS posts,
+       ((SELECT COUNT(*) FROM posts WHERE author_id = u.id AND NOT hidden AND status = 'approved')
+        + (SELECT COUNT(*) FROM photo_posts WHERE author_id = u.id AND status = 'approved')
+        + (SELECT COUNT(*) FROM reels WHERE author_id = u.id AND status = 'approved'))::int AS posts,
        EXISTS (SELECT 1 FROM follows WHERE follower_id = $2 AND followed_id = u.id) AS is_following,
        EXISTS (SELECT 1 FROM follows WHERE follower_id = u.id AND followed_id = $2) AS follows_me,
        EXISTS (SELECT 1 FROM blocks WHERE blocker_id = $2 AND blocked_id = u.id) AS is_blocked,
@@ -74,7 +79,7 @@ router.get("/users/:username", wrap(async (req, res) => {
       followers: 0, following: 0, posts: 0
     } });
   }
-  user.can_message = !user.is_me && user.is_following && user.follows_me && !user.suspended;
+  user.can_message = !user.is_me && !user.suspended; // DM liberada entre usuários (bloqueio continua valendo)
   delete user.blocked_me;
   res.json({ user });
 }));
@@ -176,6 +181,35 @@ router.delete("/users/:username/block", wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Silenciar: paro de ver posts/stories da pessoa, sem bloquear.
+router.post("/users/:username/mute", wrap(async (req, res) => {
+  const target = await pool.query("SELECT id FROM users WHERE username = $1", [String(req.params.username).toLowerCase()]);
+  if (!target.rows[0]) return res.status(404).json({ error: "Pessoa não encontrada." });
+  if (String(target.rows[0].id) === String(req.user.id)) {
+    return res.status(400).json({ error: "Você não pode silenciar a si mesmo." });
+  }
+  await pool.query(
+    "INSERT INTO mutes (muter_id, muted_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    [req.user.id, target.rows[0].id]);
+  res.json({ ok: true, is_muted: true });
+}));
+
+router.delete("/users/:username/mute", wrap(async (req, res) => {
+  await pool.query(
+    `DELETE FROM mutes WHERE muter_id = $1
+     AND muted_id = (SELECT id FROM users WHERE username = $2)`,
+    [req.user.id, String(req.params.username).toLowerCase()]);
+  res.json({ ok: true, is_muted: false });
+}));
+
+router.get("/me/mutes", wrap(async (req, res) => {
+  const result = await pool.query(
+    `SELECT u.id, u.name, u.username, (u.avatar_data IS NOT NULL) AS has_avatar
+     FROM mutes m JOIN users u ON u.id = m.muted_id
+     WHERE m.muter_id = $1 ORDER BY m.created_at DESC LIMIT 100`, [req.user.id]);
+  res.json({ users: result.rows });
+}));
+
 router.delete("/users/:username/follow", wrap(async (req, res) => {
   await pool.query(
     `DELETE FROM follows WHERE follower_id = $1
@@ -251,6 +285,84 @@ router.get("/users/:username/avatar", wrap(async (req, res) => {
   res.send(Buffer.from(match[2], "base64"));
 }));
 
+// ---------- Foto de capa ----------
+// Mesmo esquema do avatar: data URL reduzida no navegador
+// (recorte largo, máx. ~1600x600 JPEG), guardada no banco.
+const COVER_MAX_CHARS = 900000;
+
+async function saveCover(req, res) {
+  const data = typeof req.body.cover === "string" ? req.body.cover : "";
+  const match = AVATAR_RE.exec(data);
+  if (!match || data.length > COVER_MAX_CHARS) {
+    return res.status(400).json({
+      error: "Capa inválida ou grande demais. Escolha uma imagem JPG, PNG ou WebP menor."
+    });
+  }
+  const bytes = Buffer.from(match[2], "base64");
+  if (!bytes.length || bytes.length > 700000) {
+    return res.status(400).json({ error: "Capa inválida ou grande demais." });
+  }
+  await pool.query(
+    "UPDATE users SET cover_data = $2, updated_at = NOW() WHERE id = $1",
+    [req.user.id, data]);
+  res.json({ ok: true, has_cover: true });
+}
+router.put("/me/cover", wrap(saveCover));
+router.patch("/me/cover", wrap(saveCover));
+
+router.delete("/me/cover", wrap(async (req, res) => {
+  await pool.query(
+    "UPDATE users SET cover_data = NULL, updated_at = NOW() WHERE id = $1", [req.user.id]);
+  res.json({ ok: true, has_cover: false });
+}));
+
+router.get("/users/:username/cover", wrap(async (req, res) => {
+  const username = String(req.params.username).toLowerCase();
+  if (!USERNAME_RE.test(username)) return res.status(404).json({ error: "Sem capa." });
+  const result = await pool.query(
+    `SELECT u.id, u.cover_data,
+            (u.suspended_until IS NOT NULL AND u.suspended_until > NOW()) AS suspended,
+            EXISTS (SELECT 1 FROM blocks b
+                     WHERE (b.blocker_id = $2 AND b.blocked_id = u.id)
+                        OR (b.blocker_id = u.id AND b.blocked_id = $2)) AS blocked
+     FROM users u WHERE u.username = $1`, [username, req.user.id]);
+  const row = result.rows[0];
+  const isMe = row && String(row.id) === String(req.user.id);
+  if (!row || !row.cover_data || (!isMe && (row.blocked || row.suspended))) {
+    return res.status(404).json({ error: "Sem capa." });
+  }
+  const match = AVATAR_RE.exec(row.cover_data);
+  if (!match) return res.status(404).json({ error: "Sem capa." });
+  const etag = '"' + crypto.createHash("sha1").update(row.cover_data).digest("hex") + '"';
+  res.set("Cache-Control", "private, max-age=300");
+  res.set("ETag", etag);
+  if (req.get("if-none-match") === etag) return res.status(304).end();
+  res.set("Content-Type", "image/" + match[1]);
+  res.send(Buffer.from(match[2], "base64"));
+}));
+
+// Trocar a senha (exige a senha atual).
+router.post("/me/password", wrap(async (req, res) => {
+  const current = typeof req.body.current_password === "string" ? req.body.current_password : "";
+  const next = typeof req.body.new_password === "string" ? req.body.new_password : "";
+  const passwordError = validatePassword(next);
+  if (passwordError) {
+    return res.status(400).json({ error: passwordError, fields: { new_password: passwordError } });
+  }
+  const found = await pool.query("SELECT password_hash FROM users WHERE id = $1", [req.user.id]);
+  const ok = current && await bcrypt.compare(current, found.rows[0].password_hash);
+  if (!ok) {
+    return res.status(401).json({
+      error: "Senha atual incorreta.", fields: { current_password: "Senha atual incorreta." }
+    });
+  }
+  const hash = await bcrypt.hash(next, 12);
+  await pool.query(
+    "UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1",
+    [req.user.id, hash]);
+  res.json({ ok: true });
+}));
+
 router.patch("/me", wrap(async (req, res) => {
   const { errors, values } = validateProfile(req.body);
   if (Object.keys(errors).length) {
@@ -259,8 +371,11 @@ router.patch("/me", wrap(async (req, res) => {
   const result = await pool.query(
     `UPDATE users SET name = $2, bio = $3, city = $4, state = $5, church_name = $6, updated_at = NOW()
      WHERE id = $1
-     RETURNING id, name, username, bio, city, state, church_name,
-                (avatar_data IS NOT NULL) AS has_avatar`,
+     RETURNING id, name, username, bio, city, state, church_name, is_admin,
+                is_commercial, is_verified, posting_blocked, reels_trusted,
+                reels_approval_count,
+                (avatar_data IS NOT NULL) AS has_avatar,
+                (cover_data IS NOT NULL) AS has_cover`,
     [req.user.id, values.name, values.bio, values.city, values.state, values.church_name]
   );
   res.json({ user: result.rows[0] });

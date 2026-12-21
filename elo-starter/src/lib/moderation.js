@@ -18,6 +18,7 @@
 //   (3). Isso vale no backend mesmo se as colunas de confiança
 //   estiverem zeradas, e reprovar denunciado não tira isso do admin.
 const pool = require("../db/pool");
+const { notify } = require("./notify");
 
 const TRUST_TARGET = 3;
 const REASONS = ["spam", "ofensivo", "assedio", "inapropriado", "outro"];
@@ -25,7 +26,8 @@ const REASONS = ["spam", "ofensivo", "assedio", "inapropriado", "outro"];
 // Tabelas permitidas (whitelist interna; nunca vem do usuário).
 const KINDS = {
   reel: { table: "reels", reports: "reel_reports", fk: "reel_id", label: "Vídeo" },
-  photo: { table: "photo_posts", reports: "photo_reports", fk: "photo_id", label: "Foto" }
+  photo: { table: "photo_posts", reports: "photo_reports", fk: "photo_id", label: "Foto" },
+  post: { table: "posts", reports: "post_reports", fk: "post_id", label: "Publicação" }
 };
 
 function isTrusted(user) {
@@ -75,7 +77,7 @@ async function reportPost(kind, id, reporterId, reason, details) {
     }
     if (String(post.author_id) === String(reporterId)) {
       await client.query("ROLLBACK");
-      return { error: `Você não pode denunciar o próprio ${kind === "photo" ? "post" : "vídeo"}.`, status: 400 };
+      return { error: "Você não pode denunciar o próprio post.", status: 400 };
     }
     const inserted = await client.query(
       `INSERT INTO ${cfg.reports} (${cfg.fk}, reporter_id, reason, details)
@@ -112,7 +114,7 @@ async function reportPost(kind, id, reporterId, reason, details) {
 
 // Revisão do admin na fila: approve (aprovar/devolver), reject
 // (reprovar, mantém registro) ou delete (excluir definitivo).
-async function reviewPost(kind, id, action, adminId) {
+async function reviewPost(kind, id, action, adminId, reason) {
   const cfg = KINDS[kind];
   const client = await pool.connect();
   try {
@@ -129,7 +131,7 @@ async function reviewPost(kind, id, action, adminId) {
     }
     if (post.status !== "pending") {
       await client.query("ROLLBACK");
-      return { error: `Este ${kind === "photo" ? "post" : "vídeo"} não está aguardando aprovação.`, status: 409 };
+      return { error: "Este post não está aguardando aprovação.", status: 409 };
     }
     const wasReported = post.pending_reason === "reports";
     let result;
@@ -137,14 +139,18 @@ async function reviewPost(kind, id, action, adminId) {
       // Excluir definitivo apaga o post e o arquivo (cascata limpa
       // curtidas/comentários/denúncias). Se era denunciado, equivale a
       // reprovar denunciado para fins de confiança.
+      await client.query("DELETE FROM saved_items WHERE kind = $1 AND target_id = $2", [kind, id]);
+      await client.query("DELETE FROM shares WHERE kind = $1 AND target_id = $2", [kind, id]);
       await client.query(`DELETE FROM ${cfg.table} WHERE id = $1`, [id]);
       result = { id, status: "deleted" };
     } else {
       const updated = await client.query(
         `UPDATE ${cfg.table} SET status = $2, pending_reason = NULL, report_count = 0,
+                rejection_reason = $4,
                 reviewed_at = NOW(), reviewed_by = $3
          WHERE id = $1 RETURNING id, status`,
-        [id, action === "approve" ? "approved" : "rejected", adminId]);
+        [id, action === "approve" ? "approved" : "rejected", adminId,
+         action === "reject" ? (String(reason || "").trim().slice(0, 500) || null) : null]);
       result = updated.rows[0];
       // Denúncias do ciclo são arquivadas: se voltar ao feed, só
       // denúncias novas contam para derrubar de novo.
@@ -171,6 +177,16 @@ async function reviewPost(kind, id, action, adminId) {
                 posting_blocked: !!post.posting_blocked };
     }
     await client.query("COMMIT");
+    // Avisa o autor: aprovado/devolvido ou recusado (com o motivo).
+    if (action === "approve" || action === "reject") {
+      await notify({
+        userId: post.author_id, actorId: adminId,
+        type: action === "approve" ? "post_approved" : "post_rejected",
+        postId: kind === "post" ? id : null,
+        photoId: kind === "photo" ? id : null,
+        reelId: kind === "reel" ? id : null
+      });
+    }
     return { post: result, author_trust: trust };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});

@@ -1,51 +1,71 @@
-ELO v0.4.12 — botão Moderação em Minha conta + sua conta vira admin
-
-POR QUE A MODERAÇÃO NÃO APARECIA
-- Nenhuma conta estava marcada como administradora. A fila de
-  moderação só aparece para admin, então ela não aparecia para
-  ninguém — nem para a sua conta "Vida Nova". Sua foto de teste
-  ficou pendente certinha; faltava você ter acesso à fila.
+ELO v0.5.0 — rede social completa (feed unificado, stories, salvar,
+compartilhar, capa, busca, silenciar e muito mais)
 
 O QUE MUDOU
-- Em Minha conta agora tem um botão grande "🛡️ Moderação", com o
-  número de itens pendentes (foto + vídeo) do lado. Ele só aparece
-  para a conta administradora e abre a fila única de moderação.
-- Sua conta de admin já nasce confiável: suas fotos (e vídeos, se a
-  conta for comercial/verificada) publicam direto, sem passar pela
-  regra dos 3 posts.
-- Todo o resto igual.
+- Feed do Início agora mistura post de texto, foto e vídeo na ordem
+  do tempo, carregando mais ao rolar, sem repetir post.
+- Curtir, comentar e RESPONDER comentário em texto, foto e vídeo.
+- Compartilhar post no feed, copiar link ou compartilhar no celular.
+- Salvar post (🔖) e ver depois em Minha conta → Ver posts salvos.
+- Editar e EXCLUIR o próprio post (texto, foto e reel), com
+  confirmação. Excluir apaga de vez: feed, perfil, aba, arquivo,
+  comentários e curtidas. Admin exclui qualquer post.
+- Stories de foto/vídeo no topo do Início, somem em 24 horas.
+  Só conta confiável ou administradora publica story (story não
+  espera aprovação, porque expiraria). Denúncia tira do ar na hora.
+- Foto de capa no perfil (Minha conta → Foto de capa).
+- Buscar pessoas E posts no 🔎 do topo.
+- Silenciar pessoa no perfil dela (some do seu feed, sem bloquear).
+  Lista em Minha conta, para dessilenciar.
+- Mensagem direta liberada entre usuários (não precisa mais se
+  seguir mutuamente). Bloquear continua impedindo mensagem, e a
+  videochamada continua só com follow mútuo.
+- Notificações novas: curtida, resposta a comentário,
+  compartilhamento, aprovação e recusa de post.
+- Moderação: recusar agora pede o MOTIVO, e o autor vê o motivo.
+  A fila inclui post de texto, foto e vídeo na mesma tela.
+- Trocar senha em Minha conta.
+- Vídeo com som e botão de tela cheia.
 
-PARA SUBIR (mesmo jeito de antes)
-1. Extraia este zip numa pasta vazia.
-2. No GitHub (nvida5451-dev/elo-comunidade-crista):
-   Add file > Upload files, arraste a pasta elo-starter INTEIRA.
-3. Clique em Commit changes e espere o deploy no Render.
+REGRA DE MODERAÇÃO (igual, agora também para texto)
+- Conta nova: os 3 primeiros posts (texto + foto + vídeo somados)
+  ficam pendentes. Depois de 3 aprovados, vira confiável e publica
+  direto. Admin e confiável publicam direto, sem fila.
+- Denúncia: post de não confiável sai do feed com 1 denúncia; de
+  confiável, com 3 de pessoas diferentes. Vai para a sua fila, sem
+  apagar. Recusar/excluir denunciado tira a confiança.
+- Botão Moderação em Minha conta, só para você (admin via
+  ADMIN_EMAIL no Render), com o número de pendentes.
 
-⭐ PASSO NOVO E OBRIGATÓRIO: VIRAR ADMINISTRADOR (ADMIN_EMAIL)
-Sem este passo, o botão Moderação continua sem aparecer.
-1. Abra o Render e entre no seu Web Service do ELO.
-2. No menu, clique em Environment.
-3. Clique em Add Environment Variable.
-4. No campo da chave (key), escreva: ADMIN_EMAIL
-5. No campo do valor (value), escreva o e-mail da sua conta
-   "Vida Nova" — o mesmo e-mail que você usa para entrar no ELO.
-   Cole o e-mail direto lá no Render; não mande por conversa.
-6. Salve (Save Changes). O Render faz um novo deploy sozinho.
-7. Espere o deploy terminar, entre no ELO com a conta Vida Nova,
-   abra Minha conta e toque no botão "🛡️ Moderação".
-8. Sua foto de teste vai estar na fila: toque em
-   "✅ Aprovar / devolver pro feed" para ela aparecer.
+DADOS EXISTENTES
+- A atualização do banco (migração 008) é só aditiva: nenhum
+  usuário, post, foto ou vídeo existente é apagado. Posts de texto
+  que já estavam no ar continuam aprovados.
 
-BÔNUS: com o administrador criado, os grupos iniciais devem
-aparecer sozinhos na aba Grupos: Estudo da Bíblia, Pedidos de
-Oração, Jovens e Testemunhos.
+COMO SUBIR
+1. Extraia o zip e arraste a pasta elo-starter INTEIRA no
+   Add file → Upload files do GitHub. Clique em Commit changes.
+2. Espere o deploy do Render (a migração roda sozinha na subida).
+3. Confira o rodapé: v0.5.0. Se aparecer versão antiga, feche o
+   ELO por completo e reabra (cache).
 
-PARA CONFERIR NO CELULAR
-- Rodapé mostrando v0.4.12.
-- Em Minha conta (conta Vida Nova): botão "🛡️ Moderação" com o
-  número de pendentes do lado.
-- Tocando nele, a fila abre com sua foto pendente.
-- Postando uma foto nova com a sua conta, ela publica direto,
-  sem ficar pendente.
-- Se algo antigo insistir na primeira abertura, feche o ELO por
-  completo e abra de novo (cache).
+COMO TESTAR NO CELULAR
+1. Início: anel de stories no topo; toque no + para postar o seu
+   (sua conta admin é confiável, publica direto).
+2. Role o feed: texto, foto e vídeo misturados, carregando mais.
+3. Num post: curta, comente, responda um comentário, salve 🔖,
+   compartilhe ↗ e veja em Minha conta → Ver posts salvos.
+4. Edite e exclua um post seu de teste.
+5. 🔎 Buscar: procure uma pessoa e uma palavra de um post.
+6. Perfil de alguém: foto de capa, Mensagem, Silenciar.
+7. Minha conta: capa, trocar senha, botão Moderação com pendentes.
+8. Com uma conta nova de teste: poste texto e foto (ficam
+   pendentes), aprove na sua Moderação e veja a notificação de
+   aprovação na conta nova. Recuse um com motivo e confira o aviso.
+
+LIMITES CONHECIDOS
+- Fotos, vídeos e stories ficam guardados no banco PostgreSQL
+  (plano gratuito): funciona para começar, mas acompanhe o espaço.
+- Story só para conta confiável/admin (decisão para não expirar
+  na fila de aprovação).
+- Reels continuam só para conta comercial/verificada, até 60s.

@@ -4,6 +4,7 @@ const pool = require("../db/pool");
 const { requireAuth, attachUser, requireAdmin } = require("../middleware/auth");
 const { wrap, parseId } = require("../lib/http");
 const moderation = require("../lib/moderation");
+const { notify } = require("../lib/notify");
 
 // Reels do ELO: vídeos curtos (até 60s) em tela cheia.
 // - Só conta comercial ou verificada posta; usuário comum assiste.
@@ -43,6 +44,10 @@ function publicReel(row) {
     author_is_commercial: !!row.author_is_commercial,
     likes: Number(row.likes || 0), liked: !!row.liked,
     report_count: Number(row.report_count || 0), mine: !!row.mine,
+    rejection_reason: row.rejection_reason || null,
+    comments: Number(row.comments || 0),
+    saved: !!row.saved, shared: !!row.shared,
+    share_count: Number(row.share_count || 0),
     pending_reason: row.pending_reason || null,
     author_trusted: !!row.author_trusted,
     author_approvals: Number(row.author_approvals || 0),
@@ -52,7 +57,11 @@ function publicReel(row) {
 
 const REEL_SELECT = `
   SELECT r.id, r.author_id, r.category, r.caption, r.status, r.duration_seconds,
-         r.created_at, r.report_count, r.pending_reason,
+         r.created_at, r.report_count, r.pending_reason, r.rejection_reason,
+         (SELECT COUNT(*) FROM reel_comments c WHERE c.reel_id = r.id) AS comments,
+         EXISTS (SELECT 1 FROM saved_items s WHERE s.user_id = $1 AND s.kind = 'reel' AND s.target_id = r.id) AS saved,
+         EXISTS (SELECT 1 FROM shares s WHERE s.user_id = $1 AND s.kind = 'reel' AND s.target_id = r.id) AS shared,
+         (SELECT COUNT(*) FROM shares s WHERE s.kind = 'reel' AND s.target_id = r.id) AS share_count,
          (u.reels_trusted OR u.is_admin) AS author_trusted,
          u.reels_approval_count AS author_approvals,
          u.posting_blocked AS author_posting_blocked,
@@ -77,6 +86,8 @@ router.get("/reels", wrap(async (req, res) => {
        AND NOT EXISTS (SELECT 1 FROM blocks b
                         WHERE (b.blocker_id = $1 AND b.blocked_id = r.author_id)
                            OR (b.blocker_id = r.author_id AND b.blocked_id = $1))
+       AND (r.author_id = $1 OR NOT EXISTS (
+         SELECT 1 FROM mutes m WHERE m.muter_id = $1 AND m.muted_id = r.author_id))
      ORDER BY r.id DESC LIMIT 50`,
     [req.user.id, category]
   );
@@ -208,7 +219,7 @@ router.post("/reels/:id/like", wrap(async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(404).json({ error: "Vídeo não encontrado." });
   const found = await pool.query(
-    "SELECT id FROM reels WHERE id = $1 AND status = 'approved'", [id]);
+    "SELECT id, author_id FROM reels WHERE id = $1 AND status = 'approved'", [id]);
   if (!found.rows[0]) return res.status(404).json({ error: "Vídeo não encontrado." });
   const deleted = await pool.query(
     "DELETE FROM reel_likes WHERE reel_id = $1 AND user_id = $2 RETURNING reel_id",
@@ -219,10 +230,125 @@ router.post("/reels/:id/like", wrap(async (req, res) => {
       "INSERT INTO reel_likes (reel_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
       [id, req.user.id]);
     liked = true;
+    await notify({ userId: found.rows[0].author_id, actorId: req.user.id, type: "like", reelId: id });
   }
   const count = await pool.query(
     "SELECT COUNT(*)::int AS n FROM reel_likes WHERE reel_id = $1", [id]);
   res.json({ liked, likes: count.rows[0].n });
+}));
+
+// Editar legenda/categoria do próprio vídeo.
+router.patch("/reels/:id", wrap(async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(404).json({ error: "Vídeo não encontrado." });
+  const found = await pool.query("SELECT author_id, category FROM reels WHERE id = $1", [id]);
+  if (!found.rows[0]) return res.status(404).json({ error: "Vídeo não encontrado." });
+  if (String(found.rows[0].author_id) !== String(req.user.id)) {
+    return res.status(403).json({ error: "Você só pode editar o seu próprio vídeo." });
+  }
+  const caption = typeof req.body.caption === "string" ? req.body.caption.trim().slice(0, 280) : "";
+  const category = CATEGORIES.includes(req.body.category) ? req.body.category : found.rows[0].category;
+  await pool.query("UPDATE reels SET caption = $2, category = $3 WHERE id = $1",
+    [id, caption, category]);
+  res.json({ ok: true, caption, category });
+}));
+
+// Excluir o vídeo de verdade (autor ou admin).
+router.delete("/reels/:id", wrap(async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(404).json({ error: "Vídeo não encontrado." });
+  const found = await pool.query("SELECT author_id FROM reels WHERE id = $1", [id]);
+  if (!found.rows[0]) return res.status(404).json({ error: "Vídeo não encontrado." });
+  if (String(found.rows[0].author_id) !== String(req.user.id) && !req.user.is_admin) {
+    return res.status(403).json({ error: "Você não pode apagar este vídeo." });
+  }
+  await pool.query("DELETE FROM saved_items WHERE kind = 'reel' AND target_id = $1", [id]);
+  await pool.query("DELETE FROM shares WHERE kind = 'reel' AND target_id = $1", [id]);
+  await pool.query("DELETE FROM reels WHERE id = $1", [id]);
+  res.json({ ok: true });
+}));
+
+// ---------- Comentários em Reels (com resposta) ----------
+
+const REEL_COMMENT_SELECT = `
+  SELECT c.id, c.body, c.created_at, c.parent_id, c.author_id,
+         u.name AS author_name, u.username AS author_username,
+         (u.avatar_data IS NOT NULL) AS author_has_avatar,
+         (c.author_id = $1 OR $2::boolean) AS can_delete
+  FROM reel_comments c JOIN users u ON u.id = c.author_id`;
+
+async function visibleReel(req, id) {
+  const result = await pool.query(
+    `SELECT r.id, r.author_id, r.status,
+            EXISTS (SELECT 1 FROM blocks b
+                     WHERE (b.blocker_id = $2 AND b.blocked_id = r.author_id)
+                        OR (b.blocker_id = r.author_id AND b.blocked_id = $2)) AS blocked
+     FROM reels r WHERE r.id = $1`, [id, req.user.id]);
+  const reel = result.rows[0];
+  if (!reel) return null;
+  const mine = String(reel.author_id) === String(req.user.id);
+  if (reel.blocked && !mine) return null;
+  if (reel.status !== "approved" && !mine && !req.user.is_admin) return null;
+  return reel;
+}
+
+router.get("/reels/:id/comments", wrap(async (req, res) => {
+  const id = parseId(req.params.id);
+  const reel = id && await visibleReel(req, id);
+  if (!reel) return res.status(404).json({ error: "Vídeo não encontrado." });
+  const result = await pool.query(
+    `${REEL_COMMENT_SELECT}
+     WHERE c.reel_id = $3
+       AND NOT EXISTS (SELECT 1 FROM blocks b
+                        WHERE (b.blocker_id = $1 AND b.blocked_id = c.author_id)
+                           OR (b.blocker_id = c.author_id AND b.blocked_id = $1))
+     ORDER BY c.id ASC LIMIT 200`,
+    [req.user.id, req.user.is_admin, id]);
+  res.json({ comments: result.rows });
+}));
+
+router.post("/reels/:id/comments", wrap(async (req, res) => {
+  const id = parseId(req.params.id);
+  const reel = id && await visibleReel(req, id);
+  if (!reel || reel.status !== "approved") {
+    return res.status(404).json({ error: "Vídeo não encontrado." });
+  }
+  const body = typeof req.body.body === "string" ? req.body.body.trim() : "";
+  if (!body || body.length > 2000) {
+    return res.status(400).json({ error: "Escreva entre 1 e 2000 caracteres." });
+  }
+  let parentId = null;
+  let parentAuthor = null;
+  if (req.body.parent_id !== undefined && req.body.parent_id !== null && req.body.parent_id !== "") {
+    parentId = parseId(req.body.parent_id);
+    if (!parentId) return res.status(400).json({ error: "Comentário inválido." });
+    const parent = await pool.query(
+      "SELECT author_id FROM reel_comments WHERE id = $1 AND reel_id = $2", [parentId, id]);
+    if (!parent.rows[0]) return res.status(404).json({ error: "Comentário não encontrado." });
+    parentAuthor = parent.rows[0].author_id;
+  }
+  const inserted = await pool.query(
+    "INSERT INTO reel_comments (reel_id, author_id, body, parent_id) VALUES ($1, $2, $3, $4) RETURNING id",
+    [id, req.user.id, body, parentId]);
+  const result = await pool.query(
+    `${REEL_COMMENT_SELECT} WHERE c.id = $3`, [req.user.id, req.user.is_admin, inserted.rows[0].id]);
+  await notify({ userId: reel.author_id, actorId: req.user.id, type: "comment", reelId: id });
+  if (parentAuthor && String(parentAuthor) !== String(reel.author_id)) {
+    await notify({ userId: parentAuthor, actorId: req.user.id, type: "comment_reply", reelId: id });
+  }
+  res.status(201).json({ comment: result.rows[0] });
+}));
+
+router.delete("/reels/comments/:id", wrap(async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(404).json({ error: "Comentário não encontrado." });
+  const found = await pool.query("SELECT author_id FROM reel_comments WHERE id = $1", [id]);
+  if (!found.rows[0]) return res.status(404).json({ error: "Comentário não encontrado." });
+  if (String(found.rows[0].author_id) !== String(req.user.id) && !req.user.is_admin) {
+    return res.status(403).json({ error: "Você não pode apagar este comentário." });
+  }
+  await pool.query("DELETE FROM reel_comments WHERE id = $1", [id]);
+  res.json({ ok: true });
 }));
 
 // Denunciar: limiar depende da confiança da conta (1 ou 3 denúncias
@@ -251,7 +377,7 @@ router.post("/admin/reels/:id/review", wrap(async (req, res) => {
   if (!id || !["approve", "reject", "delete"].includes(action)) {
     return res.status(400).json({ error: "Pedido inválido." });
   }
-  const result = await moderation.reviewPost("reel", id, action, req.user.id);
+  const result = await moderation.reviewPost("reel", id, action, req.user.id, req.body.reason);
   if (result.error) return res.status(result.status).json({ error: result.error });
   res.json({ reel: result.post, author_trust: result.author_trust });
 }));

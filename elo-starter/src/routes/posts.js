@@ -5,6 +5,7 @@ const { requireAuth, attachUser } = require("../middleware/auth");
 const { wrap, parseId } = require("../lib/http");
 const { clean } = require("../lib/validation");
 const { notify } = require("../lib/notify");
+const moderation = require("../lib/moderation");
 
 const CATEGORIES = ["reflexao", "pergunta", "testemunho", "oracao", "ajuda"];
 
@@ -34,14 +35,18 @@ const reportLimiter = rateLimit({
 
 // $1 = id de quem está vendo, $2 = se é administrador.
 const POST_COLUMNS = `
-  p.id, p.body, p.created_at, p.group_id, p.author_id, p.category,
-  p.bible_reference, p.prayer_answered, g.name AS group_name,
+  p.id, p.body, p.created_at, p.updated_at, p.group_id, p.author_id, p.category,
+  p.bible_reference, p.prayer_answered, p.status, p.pending_reason, p.rejection_reason,
+  g.name AS group_name,
   (p.author_id = $1) AS is_author,
   u.name AS author_name, u.username AS author_username,
   (u.avatar_data IS NOT NULL) AS author_has_avatar,
   (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND NOT c.hidden)::int AS comment_count,
   (SELECT COUNT(*) FROM post_amens a WHERE a.post_id = p.id)::int AS amen_count,
   EXISTS (SELECT 1 FROM post_amens a WHERE a.post_id = p.id AND a.user_id = $1) AS amened,
+  EXISTS (SELECT 1 FROM saved_items s WHERE s.user_id = $1 AND s.kind = 'post' AND s.target_id = p.id) AS saved,
+  EXISTS (SELECT 1 FROM shares s WHERE s.user_id = $1 AND s.kind = 'post' AND s.target_id = p.id) AS shared,
+  (SELECT COUNT(*) FROM shares s WHERE s.kind = 'post' AND s.target_id = p.id)::int AS share_count,
   (p.author_id = $1 OR $2::boolean OR EXISTS (
      SELECT 1 FROM group_members gm
      WHERE gm.group_id = p.group_id AND gm.user_id = $1 AND gm.role IN ('owner', 'moderator')
@@ -49,14 +54,16 @@ const POST_COLUMNS = `
 
 const POST_FROM = `FROM posts p JOIN users u ON u.id = p.author_id LEFT JOIN groups g ON g.id = p.group_id`;
 
-const VISIBLE = `NOT p.hidden AND (
+const VISIBLE = `NOT p.hidden AND (p.status = 'approved' OR p.author_id = $1 OR $2::boolean) AND (
   p.group_id IS NULL OR g.visibility = 'public' OR
   EXISTS (SELECT 1 FROM group_members gv WHERE gv.group_id = p.group_id AND gv.user_id = $1)
 ) AND NOT EXISTS (
   SELECT 1 FROM blocks b
   WHERE (b.blocker_id = $1 AND b.blocked_id = p.author_id)
      OR (b.blocker_id = p.author_id AND b.blocked_id = $1)
-)`;
+) AND (p.author_id = $1 OR NOT EXISTS (
+  SELECT 1 FROM mutes m WHERE m.muter_id = $1 AND m.muted_id = p.author_id
+))`;
 
 async function fetchPost(user, postId) {
   const result = await pool.query(
@@ -148,22 +155,84 @@ router.post("/posts", writeLimiter, wrap(async (req, res) => {
     if (!member.rows[0]) return res.status(403).json({ error: "Entre no grupo para publicar nele." });
   }
 
+  const trust = await moderation.getTrust(req.user.id);
+  if (trust && trust.posting_blocked) {
+    return res.status(403).json({
+      error: "Sua conta está bloqueada de postar pela moderação. Você continua podendo assistir e comentar."
+    });
+  }
+  const trusted = !!(trust && trust.trusted); // admin já nasce confiável
   const inserted = await pool.query(
-    `INSERT INTO posts (author_id, body, group_id, category, bible_reference)
-     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-    [req.user.id, body, groupId, category, bibleReference || null]
+    `INSERT INTO posts (author_id, body, group_id, category, bible_reference, status, pending_reason)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [req.user.id, body, groupId, category, bibleReference || null,
+     trusted ? "approved" : "pending", trusted ? null : "initial"]
   );
   const post = await fetchPost(req.user, inserted.rows[0].id);
-  res.status(201).json({ post });
+  res.status(201).json({ post, trust });
 }));
 
+// Editar o próprio post (texto, categoria e referência).
+router.patch("/posts/:id", wrap(async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(404).json({ error: "Publicação não encontrada." });
+  const found = await pool.query("SELECT author_id FROM posts WHERE id = $1", [id]);
+  if (!found.rows[0]) return res.status(404).json({ error: "Publicação não encontrada." });
+  if (String(found.rows[0].author_id) !== String(req.user.id)) {
+    return res.status(403).json({ error: "Você só pode editar a sua própria publicação." });
+  }
+  const body = typeof req.body.body === "string" ? req.body.body.trim() : "";
+  if (!body || body.length > 5000) {
+    return res.status(400).json({ error: "Escreva entre 1 e 5000 caracteres." });
+  }
+  const category = req.body.category === undefined ? "reflexao" : req.body.category;
+  if (!CATEGORIES.includes(category)) {
+    return res.status(400).json({ error: "Escolha uma categoria válida." });
+  }
+  const bibleReference = clean(req.body.bible_reference);
+  if (bibleReference.length > 80 || (bibleReference && !/^[\p{L}\p{N} .,:;\-–—()]+$/u.test(bibleReference))) {
+    return res.status(400).json({ error: "Referência bíblica inválida (ex.: Romanos 8:28)." });
+  }
+  await pool.query(
+    `UPDATE posts SET body = $2, category = $3, bible_reference = $4, updated_at = NOW()
+     WHERE id = $1`,
+    [id, body, category, bibleReference || null]);
+  res.json({ post: await fetchPost(req.user, id) });
+}));
+
+// Excluir de verdade: autor, admin ou moderador do grupo. Some do
+// feed/perfil e apaga comentários, curtidas, denúncias, salvos e
+// compartilhamentos junto (cascata + limpeza dos itens polimórficos).
 router.delete("/posts/:id", wrap(async (req, res) => {
   const id = parseId(req.params.id);
-  const post = id && await fetchPost(req.user, id);
+  if (!id) return res.status(404).json({ error: "Publicação não encontrada." });
+  const found = await pool.query(
+    `SELECT p.author_id,
+            EXISTS (SELECT 1 FROM group_members gm
+                     WHERE gm.group_id = p.group_id AND gm.user_id = $2
+                       AND gm.role IN ('owner', 'moderator')) AS group_mod
+     FROM posts p WHERE p.id = $1`, [id, req.user.id]);
+  const post = found.rows[0];
   if (!post) return res.status(404).json({ error: "Publicação não encontrada." });
-  if (!post.can_delete) return res.status(403).json({ error: "Você não pode apagar esta publicação." });
+  const canDelete = String(post.author_id) === String(req.user.id)
+    || req.user.is_admin || post.group_mod;
+  if (!canDelete) return res.status(403).json({ error: "Você não pode apagar esta publicação." });
+  await pool.query("DELETE FROM saved_items WHERE kind = 'post' AND target_id = $1", [id]);
+  await pool.query("DELETE FROM shares WHERE kind = 'post' AND target_id = $1", [id]);
   await pool.query("DELETE FROM posts WHERE id = $1", [id]);
   res.json({ ok: true });
+}));
+
+// Denunciar post de texto: mesma regra de foto/vídeo (1 denúncia
+// derruba conta não confiável; confiável precisa de 3).
+router.post("/posts/:id/report", reportLimiter, wrap(async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(404).json({ error: "Publicação não encontrada." });
+  const details = typeof req.body.details === "string"
+    ? req.body.details.trim().slice(0, 500) : null;
+  const result = await moderation.reportPost("post", id, req.user.id, req.body.reason, details);
+  if (result.error) return res.status(result.status).json({ error: result.error });
+  res.json(result);
 }));
 
 router.post("/posts/:id/amen", wrap(async (req, res) => {
@@ -220,7 +289,7 @@ router.post("/posts/:id/answered", wrap(async (req, res) => {
 // ---------- Comentários ----------
 
 const COMMENT_COLUMNS = `
-  c.id, c.body, c.created_at, c.post_id,
+  c.id, c.body, c.created_at, c.post_id, c.parent_id, c.author_id,
   u.name AS author_name, u.username AS author_username,
   (u.avatar_data IS NOT NULL) AS author_has_avatar,
   (c.author_id = $1 OR $2::boolean OR EXISTS (
@@ -254,15 +323,29 @@ router.post("/posts/:id/comments", writeLimiter, wrap(async (req, res) => {
   if (!body || body.length > 2000) {
     return res.status(400).json({ error: "Escreva entre 1 e 2000 caracteres." });
   }
+  let parentId = null;
+  let parentAuthor = null;
+  if (req.body.parent_id !== undefined && req.body.parent_id !== null && req.body.parent_id !== "") {
+    parentId = parseId(req.body.parent_id);
+    if (!parentId) return res.status(400).json({ error: "Comentário inválido." });
+    const parent = await pool.query(
+      "SELECT author_id FROM comments WHERE id = $1 AND post_id = $2 AND NOT hidden",
+      [parentId, id]);
+    if (!parent.rows[0]) return res.status(404).json({ error: "Comentário não encontrado." });
+    parentAuthor = parent.rows[0].author_id;
+  }
   const inserted = await pool.query(
-    "INSERT INTO comments (post_id, author_id, body) VALUES ($1, $2, $3) RETURNING id",
-    [id, req.user.id, body]
+    "INSERT INTO comments (post_id, author_id, body, parent_id) VALUES ($1, $2, $3, $4) RETURNING id",
+    [id, req.user.id, body, parentId]
   );
   const result = await pool.query(
     `SELECT ${COMMENT_COLUMNS} ${COMMENT_FROM} WHERE c.id = $3`,
     [req.user.id, req.user.is_admin, inserted.rows[0].id]
   );
   await notify({ userId: post.author_id, actorId: req.user.id, type: "comment", postId: id });
+  if (parentAuthor && String(parentAuthor) !== String(post.author_id)) {
+    await notify({ userId: parentAuthor, actorId: req.user.id, type: "comment_reply", postId: id });
+  }
   res.status(201).json({ comment: result.rows[0] });
 }));
 

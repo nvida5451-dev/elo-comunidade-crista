@@ -24,14 +24,18 @@ const messageLimiter = rateLimit({
 
 router.get("/notifications", wrap(async (req, res) => {
   const result = await pool.query(
-    `SELECT n.id, n.type, n.post_id, n.group_id, n.read_at, n.created_at,
+    `SELECT n.id, n.type, n.post_id, n.photo_id, n.reel_id, n.group_id,
+            n.read_at, n.created_at,
             a.name AS actor_name, a.username AS actor_username,
             (a.avatar_data IS NOT NULL) AS actor_has_avatar,
             p.category AS post_category, LEFT(p.body, 120) AS post_snippet,
+            COALESCE(p.rejection_reason, ph.rejection_reason, r.rejection_reason) AS rejection_reason,
             g.name AS group_name
      FROM notifications n
      LEFT JOIN users a ON a.id = n.actor_id
      LEFT JOIN posts p ON p.id = n.post_id
+     LEFT JOIN photo_posts ph ON ph.id = n.photo_id
+     LEFT JOIN reels r ON r.id = n.reel_id
      LEFT JOIN groups g ON g.id = n.group_id
      WHERE n.user_id = $1
      ORDER BY n.id DESC LIMIT 50`,
@@ -61,8 +65,10 @@ router.post("/notifications/read", wrap(async (req, res) => {
 }));
 
 // ---------- Mensagens diretas ----------
-// Regra de segurança: só conversa quem se segue MUTUAMENTE, e nunca
-// quando um dos dois bloqueou o outro.
+// Qualquer usuário pode iniciar conversa (v0.5.0). Proteções que
+// continuam: bloqueio impede mensagem, denúncia de mensagem existe,
+// conta suspensa não recebe, e a videochamada segue só com follow
+// mútuo (regra da rota de chamadas).
 
 async function findOther(username) {
   if (!USERNAME_RE.test(username)) return null;
@@ -86,7 +92,7 @@ async function relationship(meId, otherId) {
   );
   const r = result.rows[0];
   r.mutual = r.i_follow && r.follows_me;
-  r.can_send = r.mutual && !r.i_blocked && !r.blocked_me;
+  r.can_send = !r.i_blocked && !r.blocked_me;
   return r;
 }
 
@@ -166,11 +172,6 @@ router.post("/conversations/:username/messages", messageLimiter, wrap(async (req
   const rel = await relationship(req.user.id, other.id);
   if (rel.i_blocked || rel.blocked_me) {
     return res.status(403).json({ error: "Não é possível enviar mensagem para esta pessoa." });
-  }
-  if (!rel.mutual) {
-    return res.status(403).json({
-      error: "Para conversar no privado, vocês precisam se seguir mutuamente."
-    });
   }
   if (other.suspended) {
     return res.status(403).json({ error: "Esta conta está suspensa no momento." });

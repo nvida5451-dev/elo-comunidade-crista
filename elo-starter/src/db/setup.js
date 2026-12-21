@@ -18,7 +18,8 @@ const MIGRATIONS = [
   "004_avatar_calls.sql",
   "005_reels.sql",
   "006_reels_trust.sql",
-  "007_photos_moderation.sql"
+  "007_photos_moderation.sql",
+  "008_social_complete.sql"
 ];
 
 async function runFile(file) {

@@ -110,7 +110,8 @@
     return new Date(iso).toLocaleDateString("pt-BR");
   }
 
-  var avatarVersion = 0; // muda ao trocar/remover a própria foto (fura o cache)
+  var avatarVersion = 0;
+  var coverVersion = 0; // muda ao trocar/remover a própria foto (fura o cache)
   function avatar(name, username, cls, hasAvatar) {
     name = name || "?";
     var idx = (name.charCodeAt(0) + name.length) % 5;
@@ -188,50 +189,229 @@
     });
   }
 
-  function commentsBox(post, countEl) {
+  // Comentários com resposta (texto, foto e vídeo usam a mesma caixa).
+  function genericComments(kind, id, countEl) {
     var list = h("div", {});
     var box = h("div", { class: "comments" }, list);
     var input = h("input", { type: "text", maxlength: "2000", placeholder: "Escreva um comentário…", "aria-label": "Comentário" });
     var send = h("button", { class: "btn", type: "button" }, "Enviar");
     var err = h("p", { class: "error-text", hidden: true });
-    var count = post.comment_count;
+    var replyBar = h("div", { class: "reply-bar", hidden: true });
+    var replyTo = null;
+    var count = Number(countEl.textContent) || 0;
+    var base = kind === "post" ? "/posts/" + id : kind === "photo" ? "/photos/" + id : "/reels/" + id;
+    var delBase = kind === "post" ? "/comments/" : kind === "photo" ? "/photos/comments/" : "/reels/comments/";
 
-    function item(c) {
-      var el = h("div", { class: "comment" });
+    function setReply(c) {
+      replyTo = c;
+      replyBar.replaceChildren(
+        h("span", {}, "Respondendo a " + c.author_name + " "),
+        h("button", { type: "button", class: "link-btn", onclick: function () { setReply(null); } }, "cancelar"));
+      replyBar.hidden = !c;
+      input.placeholder = c ? "Escreva sua resposta…" : "Escreva um comentário…";
+      if (c) input.focus();
+    }
+
+    function item(c, children) {
+      var el = h("div", { class: "comment" + (c.parent_id ? " reply" : "") });
       var tools = h("div", { class: "comment-tools" }, h("span", {}, timeAgo(c.created_at)));
+      tools.append(h("button", { type: "button", onclick: function () { setReply(c); } }, "Responder"));
       if (c.can_delete) {
         tools.append(h("button", { type: "button", onclick: function () {
-          if (!window.confirm("Apagar este comentário?")) return;
-          api("/comments/" + c.id, { method: "DELETE" }).then(function () {
-            el.remove(); count--; countEl.textContent = count;
-          }).catch(function (e) { toast(e.message); });
+          if (!window.confirm("Apagar este comentário? As respostas dele também somem.")) return;
+          api(delBase + c.id, { method: "DELETE" }).then(function () { load(); })
+            .catch(function (e) { toast(e.message); });
         } }, "Apagar"));
       }
-      tools.append(h("button", { type: "button", onclick: function () { reportDialog("comment", c.id); } }, "Denunciar"));
+      if (kind === "post") {
+        tools.append(h("button", { type: "button", onclick: function () { reportDialog("comment", c.id); } }, "Denunciar"));
+      }
       el.append(avatar(c.author_name, c.author_username, "avatar-sm", c.author_has_avatar),
         h("div", { class: "comment-bubble" },
           h("a", { class: "who", href: "#/u/" + c.author_username }, c.author_name),
           h("p", {}, c.body), tools));
-      return el;
+      var wrap = h("div", {}, el);
+      (children || []).forEach(function (kid) { wrap.append(kid); });
+      return wrap;
     }
 
-    api("/posts/" + post.id + "/comments").then(function (d) {
-      d.comments.forEach(function (c) { list.append(item(c)); });
-    }).catch(function (e) { list.append(h("p", { class: "error-text" }, e.message)); });
+    function load() {
+      return api(base + "/comments").then(function (d) {
+        list.replaceChildren();
+        count = d.comments.length;
+        countEl.textContent = count;
+        if (!d.comments.length) list.append(h("p", { class: "muted", style: "font-size:14px" }, "Nenhum comentário ainda. Seja a primeira pessoa a comentar. 🙏"));
+        var byId = {};
+        d.comments.forEach(function (c) { byId[c.id] = { c: c, kids: [] }; });
+        var roots = [];
+        d.comments.forEach(function (c) {
+          if (c.parent_id && byId[c.parent_id]) byId[c.parent_id].kids.push(byId[c.id]);
+          else roots.push(byId[c.id]);
+        });
+        function render(node) { return item(node.c, node.kids.map(render)); }
+        roots.forEach(function (n) { list.append(render(n)); });
+      }).catch(function (e) { list.replaceChildren(h("p", { class: "error-text" }, e.message)); });
+    }
+    load();
 
     function submit() {
       var body = input.value.trim();
       if (!body) { input.focus(); return; }
       send.disabled = true; err.hidden = true;
-      api("/posts/" + post.id + "/comments", { method: "POST", body: { body: body } }).then(function (d) {
-        list.append(item(d.comment)); input.value = ""; count++; countEl.textContent = count;
-      }).catch(function (e) { err.textContent = e.message; err.hidden = false; })
+      api(base + "/comments", { method: "POST", body: { body: body, parent_id: replyTo ? replyTo.id : null } })
+        .then(function () { input.value = ""; setReply(null); return load(); })
+        .catch(function (e) { err.textContent = e.message; err.hidden = false; })
         .then(function () { send.disabled = false; });
     }
     send.addEventListener("click", submit);
     input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); submit(); } });
-    box.append(h("div", { class: "comment-form" }, input, send), err);
+    box.append(replyBar, h("div", { class: "comment-form" }, input, send), err);
     return box;
+  }
+
+  function commentsBox(post, countEl) { return genericComments("post", post.id, countEl); }
+
+  // ---------- ações comuns: salvar, compartilhar, editar, excluir, denunciar ----------
+
+  function reportItemDialog(kind, id, onRemoved) {
+    var label = kind === "post" ? "publicação" : kind === "photo" ? "foto" : "vídeo";
+    modal("Denunciar " + label, function (close) {
+      var sel = h("select", {}, Object.keys(REASONS).map(function (k) { return h("option", { value: k }, REASONS[k]); }));
+      var det = h("textarea", { rows: "3", maxlength: "500", placeholder: "Quer contar mais? (opcional)" });
+      var err = h("p", { class: "error-text", hidden: true });
+      var send = h("button", { class: "btn", type: "button" }, "Enviar denúncia");
+      send.addEventListener("click", function () {
+        send.disabled = true;
+        var path = kind === "post" ? "/posts/" + id + "/report"
+          : kind === "photo" ? "/photos/" + id + "/report" : "/reels/" + id + "/report";
+        api(path, { method: "POST", body: { reason: sel.value, details: det.value } })
+          .then(function (d) {
+            close();
+            toast(d.removed
+              ? "Denúncia enviada. O post saiu do feed e foi para a moderação."
+              : "Denúncia enviada. Obrigado por avisar a moderação.");
+            if (onRemoved && d.removed) onRemoved();
+          })
+          .catch(function (e) { err.textContent = e.message; err.hidden = false; send.disabled = false; });
+      });
+      return h("div", {},
+        h("label", {}, "Motivo"), sel,
+        h("label", {}, "Detalhes"), det, err,
+        h("div", { class: "modal-actions" },
+          h("button", { class: "btn ghost", type: "button", onclick: close }, "Cancelar"), send));
+    });
+  }
+
+  function shareDialog(kind, item) {
+    var link = window.location.origin + "/comunidade" +
+      (kind === "post" ? "#/post/" + item.id : kind === "photo" ? "#/fotos" : "#/reels");
+    modal("Compartilhar", function (close) {
+      var repost = h("button", { class: "btn", type: "button" },
+        item.shared ? "Desfazer compartilhamento" : "↗ Compartilhar no feed");
+      repost.addEventListener("click", function () {
+        repost.disabled = true;
+        api("/items/" + kind + "/" + item.id + "/share", { method: "POST", body: {} })
+          .then(function (d) {
+            item.shared = d.shared; item.share_count = d.share_count;
+            close();
+            toast(d.shared ? "Compartilhado no feed! ↗" : "Compartilhamento desfeito.");
+            route();
+          }).catch(function (e) { toast(e.message); repost.disabled = false; });
+      });
+      var copy = h("button", { class: "btn ghost", type: "button" }, "🔗 Copiar link");
+      copy.addEventListener("click", function () {
+        function done() { toast("Link copiado! 🔗"); close(); }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(link).then(done).catch(function () { toast(link); });
+        } else toast(link);
+      });
+      var parts = [h("p", { class: "muted", style: "margin:0 0 12px" },
+        "Compartilhar no feed mostra este post para quem segue você, com o nome de quem postou. ",
+        "Também dá para copiar o link ou mandar pelo celular.")];
+      var actions = h("div", { class: "profile-actions" }, repost, copy);
+      if (navigator.share) {
+        var native = h("button", { class: "btn ghost", type: "button" }, "📲 Compartilhar no celular");
+        native.addEventListener("click", function () {
+          navigator.share({ title: "ELO", text: "Veja no ELO 🙏", url: link }).catch(function () {});
+        });
+        actions.append(native);
+      }
+      parts.push(actions,
+        h("div", { class: "modal-actions" },
+          h("button", { class: "btn ghost", type: "button", onclick: close }, "Fechar")));
+      return h("div", {}, parts);
+    });
+  }
+
+  function saveShareButtons(kind, item) {
+    var saveBtn = h("button", { class: "act" + (item.saved ? " on" : ""), type: "button" },
+      item.saved ? "🔖 Salvo" : "🔖 Salvar");
+    saveBtn.addEventListener("click", function () {
+      saveBtn.disabled = true;
+      api("/items/" + kind + "/" + item.id + "/save", { method: "POST", body: {} })
+        .then(function (d) {
+          item.saved = d.saved;
+          saveBtn.textContent = d.saved ? "🔖 Salvo" : "🔖 Salvar";
+          saveBtn.classList.toggle("on", d.saved);
+          toast(d.saved ? "Post salvo. Veja em Minha conta → Salvos. 🔖" : "Post removido dos salvos.");
+        }).catch(function (e) { toast(e.message); })
+        .then(function () { saveBtn.disabled = false; });
+    });
+    var shareBtn = h("button", { class: "act", type: "button" },
+      "↗ Compartilhar" + (item.share_count ? " " + item.share_count : ""));
+    shareBtn.addEventListener("click", function () { shareDialog(kind, item); });
+    return [saveBtn, shareBtn];
+  }
+
+  function editItemDialog(kind, item, onDone) {
+    modal(kind === "post" ? "Editar publicação" : "Editar legenda", function (close) {
+      var text = h("textarea", { rows: kind === "post" ? "5" : "3",
+        maxlength: kind === "post" ? "5000" : kind === "photo" ? "500" : "280" });
+      text.value = kind === "post" ? item.body : (item.caption || "");
+      var err = h("p", { class: "error-text", hidden: true });
+      var send = h("button", { class: "btn", type: "button" }, "Salvar");
+      send.addEventListener("click", function () {
+        send.disabled = true; err.hidden = true;
+        var path = kind === "post" ? "/posts/" + item.id
+          : kind === "photo" ? "/photos/" + item.id : "/reels/" + item.id;
+        var body = kind === "post"
+          ? { body: text.value, category: item.category, bible_reference: item.bible_reference || null }
+          : { caption: text.value, category: item.category };
+        api(path, { method: "PATCH", body: body }).then(function () {
+          close(); toast("Post atualizado. ✏️"); if (onDone) onDone();
+        }).catch(function (e) { err.textContent = e.message; err.hidden = false; send.disabled = false; });
+      });
+      return h("div", {},
+        h("label", {}, kind === "post" ? "Texto" : "Legenda"), text, err,
+        h("div", { class: "modal-actions" },
+          h("button", { class: "btn ghost", type: "button", onclick: close }, "Cancelar"), send));
+    });
+  }
+
+  function deleteItem(kind, item, card) {
+    if (!window.confirm("Excluir este post de vez? Ele some do feed, do perfil e da aba dele, " +
+      "junto com comentários e curtidas. Não dá para desfazer.")) return;
+    var path = kind === "post" ? "/posts/" + item.id
+      : kind === "photo" ? "/photos/" + item.id : "/reels/" + item.id;
+    api(path, { method: "DELETE" }).then(function () {
+      toast("Post excluído.");
+      if (card) card.remove(); else route();
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  function statusBanner(item) {
+    if (item.status === "pending") {
+      return h("p", { class: "status-banner" },
+        item.pending_reason === "reports"
+          ? "⚠️ Em revisão por denúncias — fora do feed até a moderação decidir."
+          : "⏳ Pendente de aprovação — só você vê por enquanto. Depois de 3 posts aprovados, sua conta publica direto.");
+    }
+    if (item.status === "rejected") {
+      return h("p", { class: "status-banner rejected" },
+        "❌ Recusado pela moderação." +
+        (item.rejection_reason ? " Motivo: " + item.rejection_reason : ""));
+    }
+    return null;
   }
 
   function postCard(p) {
@@ -247,6 +427,8 @@
       p.bible_reference ? h("span", { class: "tag" }, "📖 " + p.bible_reference) : null,
       p.prayer_answered ? h("span", { class: "tag answered" }, "🙌 Pedido respondido") : null);
     card.append(tags);
+    var banner = statusBanner(p);
+    if (banner) card.append(banner);
     card.append(h("p", { class: "post-body" }, p.body));
 
     var amenCount = h("b", {}, p.amen_count);
@@ -275,6 +457,7 @@
     });
 
     var actions = h("div", { class: "post-actions" }, amenBtn, commentBtn);
+    saveShareButtons("post", p).forEach(function (b) { actions.append(b); });
     if (p.is_author && p.category === "oracao") {
       var answeredBtn = h("button", { class: "act", type: "button" },
         p.prayer_answered ? "Desmarcar respondido" : "🙌 Pedido respondido");
@@ -288,14 +471,21 @@
       });
       actions.append(answeredBtn);
     }
-    if (p.can_delete) {
+    if (p.is_author) {
       actions.append(h("button", { class: "act push", type: "button", onclick: function () {
-        if (!window.confirm("Apagar esta publicação? Não dá para desfazer.")) return;
-        api("/posts/" + p.id, { method: "DELETE" }).then(function () { card.remove(); toast("Publicação apagada."); })
-          .catch(function (e) { toast(e.message); });
-      } }, "Apagar"));
+        editItemDialog("post", p, function () { route(); });
+      } }, "✏️ Editar"));
     }
-    actions.append(h("button", { class: "act" + (p.can_delete ? "" : " push"), type: "button", onclick: function () { reportDialog("post", p.id); } }, "Denunciar"));
+    if (p.can_delete) {
+      actions.append(h("button", { class: "act" + (p.is_author ? "" : " push"), type: "button", onclick: function () {
+        deleteItem("post", p, card);
+      } }, "🗑️ Excluir"));
+    }
+    if (!p.is_author) {
+      actions.append(h("button", { class: "act" + (p.can_delete || p.is_author ? "" : " push"), type: "button", onclick: function () {
+        reportItemDialog("post", p.id, function () { card.remove(); });
+      } }, "Denunciar"));
+    }
     card.append(actions);
     return card;
   }
@@ -356,7 +546,15 @@
           category: catSel.value,
           bible_reference: refInput.value.trim() || null
         } })
-        .then(function (d) { ta.value = ""; if (!opts.bibleReference) refInput.value = ""; opts.onPosted(d.post); })
+        .then(function (d) {
+          ta.value = ""; if (!opts.bibleReference) refInput.value = "";
+          if (d.post && d.post.status === "pending") {
+            toast("Publicação enviada! Ela aparece para todos depois da aprovação da moderação. 🙏");
+          } else if (d.post && d.post.status === "approved") {
+            toast("Publicado! 🙏");
+          }
+          opts.onPosted(d.post);
+        })
         .catch(function (e) { err.textContent = e.message; err.hidden = false; })
         .then(function () { btn.disabled = false; });
     });
@@ -367,6 +565,442 @@
   }
 
   // ---------- telas ----------
+
+  // ---------- cartões de foto/vídeo no feed unificado ----------
+
+  function photoCard(p) {
+    var likeBtn = h("button", { class: "act" + (p.liked ? " on" : ""), type: "button" },
+      (p.liked ? "❤️ " : "🤍 ") + p.likes);
+    likeBtn.addEventListener("click", function () {
+      likeBtn.disabled = true;
+      api("/photos/" + p.id + "/like", { method: "POST", body: {} }).then(function (d) {
+        p.liked = d.liked; p.likes = d.likes;
+        likeBtn.textContent = (d.liked ? "❤️ " : "🤍 ") + d.likes;
+        likeBtn.classList.toggle("on", d.liked);
+      }).catch(function (e) { toast(e.message); }).then(function () { likeBtn.disabled = false; });
+    });
+    var countEl = h("b", {}, p.comments || 0);
+    var commentsWrap = h("div", {});
+    var commentsOpen = false;
+    var commentBtn = h("button", { class: "act", type: "button" }, "💬 Comentar ", countEl);
+    var card = h("article", { class: "card photo-post" });
+    commentBtn.addEventListener("click", function () {
+      commentsOpen = !commentsOpen;
+      commentsWrap.replaceChildren();
+      if (commentsOpen) commentsWrap.append(genericComments("photo", p.id, countEl));
+    });
+    var actions = h("div", { class: "post-actions" }, likeBtn, commentBtn);
+    saveShareButtons("photo", p).forEach(function (b) { actions.append(b); });
+    if (p.mine) {
+      actions.append(h("button", { class: "act push", type: "button", onclick: function () {
+        editItemDialog("photo", p, function () { route(); });
+      } }, "✏️ Editar"));
+    }
+    if (p.mine || me.is_admin) {
+      actions.append(h("button", { class: "act" + (p.mine ? "" : " push"), type: "button", onclick: function () {
+        deleteItem("photo", p, card);
+      } }, "🗑️ Excluir"));
+    }
+    if (!p.mine) {
+      actions.append(h("button", { class: "act push", type: "button", onclick: function () {
+        reportItemDialog("photo", p.id, function () { card.remove(); });
+      } }, "Denunciar"));
+    }
+    card.append(
+      h("div", { class: "photo-head" },
+        avatar(p.author_name, p.author_username, null, p.author_has_avatar),
+        h("div", {},
+          h("a", { class: "who", href: "#/u/" + p.author_username },
+            p.author_name + (p.author_is_verified ? " ✔️" : "")),
+          h("span", { class: "muted", style: "display:block;font-size:12.5px" },
+            "@" + p.author_username + " · " + timeAgo(p.created_at)))),
+      statusBanner(p),
+      h("img", { class: "photo-img", src: "/api/photos/" + p.id + "/image",
+                 alt: p.caption || "Foto da comunidade", loading: "lazy" }),
+      p.caption ? h("p", { class: "photo-caption" },
+        h("b", {}, "@" + p.author_username + " "), p.caption) : null,
+      actions, commentsWrap);
+    return card;
+  }
+
+  function reelFeedCard(r) {
+    var video = h("video", { class: "feed-video", src: "/api/reels/" + r.id + "/video",
+      controls: true, playsinline: true, preload: "metadata" });
+    var likeBtn = h("button", { class: "act" + (r.liked ? " on" : ""), type: "button" },
+      (r.liked ? "❤️ " : "🤍 ") + r.likes);
+    likeBtn.addEventListener("click", function () {
+      likeBtn.disabled = true;
+      api("/reels/" + r.id + "/like", { method: "POST", body: {} }).then(function (d) {
+        r.liked = d.liked; r.likes = d.likes;
+        likeBtn.textContent = (d.liked ? "❤️ " : "🤍 ") + d.likes;
+        likeBtn.classList.toggle("on", d.liked);
+      }).catch(function (e) { toast(e.message); }).then(function () { likeBtn.disabled = false; });
+    });
+    var countEl = h("b", {}, r.comments || 0);
+    var commentsWrap = h("div", {});
+    var commentsOpen = false;
+    var commentBtn = h("button", { class: "act", type: "button" }, "💬 Comentar ", countEl);
+    var card = h("article", { class: "card photo-post" });
+    commentBtn.addEventListener("click", function () {
+      commentsOpen = !commentsOpen;
+      commentsWrap.replaceChildren();
+      if (commentsOpen) commentsWrap.append(genericComments("reel", r.id, countEl));
+    });
+    var fullBtn = h("button", { class: "act", type: "button" }, "⛶ Tela cheia");
+    fullBtn.addEventListener("click", function () {
+      if (video.requestFullscreen) video.requestFullscreen().catch(function () {});
+      else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+      video.play().catch(function () {});
+    });
+    var actions = h("div", { class: "post-actions" }, likeBtn, commentBtn, fullBtn);
+    saveShareButtons("reel", r).forEach(function (b) { actions.append(b); });
+    if (r.mine) {
+      actions.append(h("button", { class: "act push", type: "button", onclick: function () {
+        editItemDialog("reel", r, function () { route(); });
+      } }, "✏️ Editar"));
+    }
+    if (r.mine || me.is_admin) {
+      actions.append(h("button", { class: "act" + (r.mine ? "" : " push"), type: "button", onclick: function () {
+        deleteItem("reel", r, card);
+      } }, "🗑️ Excluir"));
+    }
+    if (!r.mine) {
+      actions.append(h("button", { class: "act push", type: "button", onclick: function () {
+        reportItemDialog("reel", r.id, function () { card.remove(); });
+      } }, "Denunciar"));
+    }
+    card.append(
+      h("div", { class: "photo-head" },
+        avatar(r.author_name, r.author_username, null, r.author_has_avatar),
+        h("div", {},
+          h("a", { class: "who", href: "#/u/" + r.author_username },
+            r.author_name + (r.author_is_verified ? " ✔️" : "")),
+          h("span", { class: "muted", style: "display:block;font-size:12.5px" },
+            "@" + r.author_username + " · 🎬 Reel · " + timeAgo(r.created_at)))),
+      statusBanner(r), video,
+      r.caption ? h("p", { class: "photo-caption" },
+        h("b", {}, "@" + r.author_username + " "), r.caption) : null,
+      actions, commentsWrap);
+    return card;
+  }
+
+  function feedItemCard(item) {
+    var card = item.kind === "photo" ? photoCard(item)
+      : item.kind === "reel" ? reelFeedCard(item) : postCard(item);
+    if (item.shared_by) {
+      var wrap = h("div", {});
+      wrap.append(h("p", { class: "shared-by" },
+        "↗ ", h("a", { href: "#/u/" + item.shared_by.username },
+          item.shared_by.mine ? "Você" : item.shared_by.name),
+        " compartilhou"), card);
+      return wrap;
+    }
+    return card;
+  }
+
+  // Feed unificado cronológico: rolar carrega mais (cursor, sem repetir).
+  function unifiedFeed(query, emptyText) {
+    var wrap = h("div", {});
+    var list = h("div", {});
+    var more = h("button", { class: "link-btn more", type: "button", hidden: true }, "Ver mais");
+    var sentinel = h("div", { class: "feed-sentinel" });
+    var cursor = null;
+    var loading = false;
+    var done = false;
+
+    function load() {
+      if (loading || done) return Promise.resolve();
+      loading = true;
+      more.disabled = true;
+      var qs = new URLSearchParams(query);
+      if (cursor) qs.set("before", cursor);
+      return api("/feed?" + qs.toString()).then(function (d) {
+        var empty = list.querySelector(".empty"); if (empty) empty.remove();
+        d.items.forEach(function (item) { list.append(feedItemCard(item)); });
+        cursor = d.next_cursor;
+        done = !d.has_more;
+        more.hidden = done;
+        if (!list.children.length) list.append(h("p", { class: "empty" }, emptyText));
+      }).catch(function (e) {
+        list.append(h("p", { class: "error-text" }, e.message));
+        done = true; more.hidden = true;
+      }).then(function () { loading = false; more.disabled = false; });
+    }
+    more.addEventListener("click", load);
+    if ("IntersectionObserver" in window) {
+      var io = new IntersectionObserver(function (entries) {
+        if (entries.some(function (e) { return e.isIntersecting; })) load();
+      }, { rootMargin: "600px" });
+      io.observe(sentinel);
+    }
+    wrap.append(list, sentinel, more);
+    load();
+    return {
+      el: wrap,
+      prepend: function (p) {
+        if (!p || p.status !== "approved") return;
+        var empty = list.querySelector(".empty"); if (empty) empty.remove();
+        list.prepend(feedItemCard(Object.assign({ kind: "post" }, p)));
+      }
+    };
+  }
+
+  // ---------- stories (somem em 24 horas) ----------
+
+  function storyUploadDialog(onDone) {
+    modal("Novo story", function (close) {
+      var file = h("input", { type: "file",
+        accept: "image/jpeg,image/png,image/webp,video/mp4,video/webm",
+        "aria-label": "Foto ou vídeo do story" });
+      var caption = h("input", { type: "text", maxlength: "280",
+        placeholder: "Legenda (opcional)", "aria-label": "Legenda" });
+      var err = h("p", { class: "error-text", hidden: true });
+      var send = h("button", { class: "btn", type: "button" }, "Publicar story");
+      send.addEventListener("click", function () {
+        var f = file.files && file.files[0];
+        err.hidden = true;
+        if (!f) { err.textContent = "Escolha uma foto ou vídeo."; err.hidden = false; return; }
+        var isVideo = /^video\/(mp4|webm)$/.test(f.type);
+        var isPhoto = /^image\/(jpeg|png|webp)$/.test(f.type);
+        if (!isVideo && !isPhoto) {
+          err.textContent = "Envie foto JPG/PNG/WebP ou vídeo MP4/WebM."; err.hidden = false; return;
+        }
+        if (f.size > (isVideo ? 20 : 5) * 1024 * 1024) {
+          err.textContent = isVideo ? "Vídeo grande demais (máximo 20 MB)."
+            : "Foto grande demais (máximo 5 MB).";
+          err.hidden = false; return;
+        }
+        function upload(blob, type, duration) {
+          send.disabled = true; send.textContent = "Enviando…";
+          var qs = "?caption=" + encodeURIComponent(caption.value.trim()) +
+            (duration ? "&duration=" + Math.round(duration) : "");
+          fetch("/api/stories" + qs, {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": type }, body: blob
+          }).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (body) {
+              if (!r.ok) throw new Error(body.error || "Não foi possível publicar o story.");
+              close(); toast("Story publicado! Some em 24 horas. ⏰");
+              if (onDone) onDone();
+            });
+          }).catch(function (e) {
+            err.textContent = e.message; err.hidden = false;
+            send.disabled = false; send.textContent = "Publicar story";
+          });
+        }
+        if (isVideo) {
+          var probe = document.createElement("video");
+          probe.preload = "metadata";
+          var url = URL.createObjectURL(f);
+          probe.onloadedmetadata = function () {
+            URL.revokeObjectURL(url);
+            if (probe.duration > 61) {
+              err.textContent = "O vídeo precisa ter no máximo 60 segundos.";
+              err.hidden = false; return;
+            }
+            upload(f, f.type, probe.duration);
+          };
+          probe.onerror = function () {
+            URL.revokeObjectURL(url);
+            err.textContent = "Não consegui ler esse vídeo. Tente outro.";
+            err.hidden = false;
+          };
+          probe.src = url;
+        } else {
+          var reader = new FileReader();
+          reader.onerror = function () {
+            err.textContent = "Não consegui ler essa imagem. Tente outra."; err.hidden = false;
+          };
+          reader.onload = function () {
+            var img = new Image();
+            img.onerror = reader.onerror;
+            img.onload = function () {
+              var scale = Math.min(1, 1080 / Math.max(img.naturalWidth, img.naturalHeight));
+              var canvas = document.createElement("canvas");
+              canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+              canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+              canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+              canvas.toBlob(function (blob) {
+                if (!blob) { reader.onerror(); return; }
+                upload(blob, "image/jpeg", 0);
+              }, "image/jpeg", 0.85);
+            };
+            img.src = reader.result;
+          };
+          reader.readAsDataURL(f);
+        }
+      });
+      return h("div", {},
+        h("p", { class: "muted", style: "margin:0 0 12px" },
+          "Foto ou vídeo de até 60 segundos. O story some sozinho em 24 horas."),
+        h("div", { class: "field" }, h("label", {}, "Foto ou vídeo"), file),
+        h("div", { class: "field" }, h("label", {}, "Legenda"), caption),
+        err,
+        h("div", { class: "modal-actions" },
+          h("button", { class: "btn ghost", type: "button", onclick: close }, "Cancelar"), send));
+    });
+  }
+
+  function storyViewer(group, onChanged) {
+    var idx = 0;
+    var overlay = h("div", { class: "story-overlay", role: "dialog", "aria-label": "Stories de " + group.author_name });
+    var mediaBox = h("div", { class: "story-media" });
+    var captionEl = h("p", { class: "story-caption" });
+    var progress = h("div", { class: "story-progress" });
+    var timer = null;
+    function close() { clearTimeout(timer); overlay.remove(); if (onChanged) onChanged(); }
+    function show() {
+      clearTimeout(timer);
+      var story = group.stories[idx];
+      if (!story) { close(); return; }
+      progress.replaceChildren.apply(progress, group.stories.map(function (_, i) {
+        return h("span", { class: i <= idx ? "on" : "" });
+      }));
+      captionEl.textContent = story.caption || "";
+      var media;
+      if (story.kind === "video") {
+        media = h("video", { src: "/api/stories/" + story.id + "/media",
+          autoplay: true, playsinline: true, controls: true });
+        media.addEventListener("ended", next);
+      } else {
+        media = h("img", { src: "/api/stories/" + story.id + "/media", alt: story.caption || "Story" });
+        timer = setTimeout(next, 6000);
+      }
+      mediaBox.replaceChildren(media);
+      api("/stories/" + story.id + "/view", { method: "POST", body: {} }).catch(function () {});
+      drawActions(story);
+    }
+    function next() { idx++; show(); }
+    function prev() { if (idx > 0) { idx--; show(); } }
+    var actions = h("div", { class: "story-actions" });
+    function drawActions(story) {
+      actions.replaceChildren();
+      if (story.mine || me.is_admin) {
+        actions.append(h("button", { class: "btn danger", type: "button", onclick: function () {
+          if (!window.confirm("Apagar este story agora?")) return;
+          api("/stories/" + story.id, { method: "DELETE" }).then(function () {
+            toast("Story apagado."); close();
+          }).catch(function (e) { toast(e.message); });
+        } }, "🗑️ Apagar"));
+      } else {
+        actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () {
+          modal("Denunciar story", function (closeModal) {
+            var sel = h("select", {}, Object.keys(REASONS).map(function (k) {
+              return h("option", { value: k }, REASONS[k]);
+            }));
+            var go = h("button", { class: "btn", type: "button" }, "Enviar denúncia");
+            go.addEventListener("click", function () {
+              api("/stories/" + story.id + "/report", { method: "POST", body: { reason: sel.value } })
+                .then(function () {
+                  closeModal(); toast("Denúncia enviada. O story saiu do ar."); close();
+                }).catch(function (e) { toast(e.message); });
+            });
+            return h("div", {}, h("label", {}, "Motivo"), sel,
+              h("div", { class: "modal-actions" },
+                h("button", { class: "btn ghost", type: "button", onclick: closeModal }, "Cancelar"), go));
+          });
+        } }, "Denunciar"));
+      }
+    }
+    overlay.append(
+      progress,
+      h("div", { class: "story-head" },
+        avatar(group.author_name, group.author_username, "avatar-sm", group.author_has_avatar),
+        h("b", {}, group.mine ? "Seu story" : group.author_name),
+        h("button", { class: "story-close", type: "button", "aria-label": "Fechar", onclick: close }, "✕")),
+      mediaBox, captionEl,
+      h("button", { class: "story-nav prev", type: "button", "aria-label": "Anterior", onclick: prev }, "‹"),
+      h("button", { class: "story-nav next", type: "button", "aria-label": "Próximo", onclick: next }, "›"),
+      actions);
+    document.body.append(overlay);
+    show();
+  }
+
+  function storiesRail() {
+    var rail = h("div", { class: "stories-rail" });
+    function load() {
+      return api("/stories").then(function (d) {
+        rail.replaceChildren();
+        var addBtn = h("button", { class: "story-ring add", type: "button" },
+          avatar(me.name, me.username, null, me.has_avatar),
+          h("span", { class: "story-plus" }, "+"),
+          h("small", {}, "Seu story"));
+        addBtn.addEventListener("click", function () {
+          if (!d.can_post) {
+            toast(d.trust && d.trust.posting_blocked
+              ? "Sua conta está bloqueada de postar pela moderação."
+              : "Story é só para conta confiável (ele some em 24h e não espera aprovação). Faltam " +
+                (d.trust ? d.trust.missing : 3) + " post(s) aprovado(s) para a sua virar confiável.");
+            return;
+          }
+          storyUploadDialog(load);
+        });
+        rail.append(addBtn);
+        d.groups.forEach(function (g) {
+          if (g.mine) {
+            var mineBtn = h("button", { class: "story-ring mine", type: "button" },
+              avatar(g.author_name, g.author_username, null, g.author_has_avatar),
+              h("small", {}, "Ver o meu"));
+            mineBtn.addEventListener("click", function () { storyViewer(g, load); });
+            rail.append(mineBtn);
+            return;
+          }
+          var btn = h("button", { class: "story-ring" + (g.all_seen ? " seen" : ""), type: "button" },
+            avatar(g.author_name, g.author_username, null, g.author_has_avatar),
+            h("small", {}, g.author_name.split(" ")[0]));
+          btn.addEventListener("click", function () { storyViewer(g, load); });
+          rail.append(btn);
+        });
+      }).catch(function () { rail.replaceChildren(); });
+    }
+    load();
+    return rail;
+  }
+
+  // ---------- salvos e busca ----------
+
+  function renderSaved() {
+    view.append(h("h1", { class: "view-title" }, "🔖 Salvos"));
+    return api("/saved").then(function (d) {
+      if (!d.items.length) {
+        view.append(h("p", { class: "empty" },
+          "Nada salvo ainda. Toque em 🔖 Salvar em qualquer post para guardar aqui."));
+        return;
+      }
+      d.items.forEach(function (item) { view.append(feedItemCard(item)); });
+    });
+  }
+
+  function renderSearch() {
+    var input = h("input", { class: "searchbox", type: "search",
+      placeholder: "Buscar pessoas e posts…", "aria-label": "Buscar" });
+    var people = h("div", {});
+    var posts = h("div", {});
+    var timer;
+    function load() {
+      var q = input.value.trim();
+      if (q.length < 2) {
+        people.replaceChildren(h("p", { class: "empty" }, "Digite pelo menos 2 letras para buscar pessoas e posts."));
+        posts.replaceChildren();
+        return;
+      }
+      api("/users?q=" + encodeURIComponent(q)).then(function (d) {
+        people.replaceChildren(h("h2", { class: "view-title", style: "font-size:18px" }, "Pessoas"));
+        if (!d.users.length) people.append(h("p", { class: "empty" }, "Ninguém encontrado."));
+        d.users.forEach(function (u) { people.append(personRow(u)); });
+      }).catch(function (e) { people.replaceChildren(h("p", { class: "error-text" }, e.message)); });
+      api("/search/posts?q=" + encodeURIComponent(q)).then(function (d) {
+        posts.replaceChildren(h("h2", { class: "view-title", style: "font-size:18px" }, "Posts"));
+        if (!d.items.length) posts.append(h("p", { class: "empty" }, "Nenhum post encontrado."));
+        d.items.forEach(function (item) { posts.append(feedItemCard(item)); });
+      }).catch(function (e) { posts.replaceChildren(h("p", { class: "error-text" }, e.message)); });
+    }
+    input.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(load, 300); });
+    view.append(h("h1", { class: "view-title" }, "🔎 Buscar"), input, people, posts);
+    load();
+    return Promise.resolve();
+  }
+
 
   function renderHome() {
     var scope = "all";
@@ -384,7 +1018,7 @@
       var query = {};
       if (scope === "following") query.scope = "following";
       if (category) query.category = category;
-      feed = feedList(query,
+      feed = unifiedFeed(query,
         category
           ? "Ainda não há publicações nesta categoria. Que tal ser a primeira pessoa a compartilhar?"
           : scope === "following"
@@ -402,7 +1036,7 @@
     segAll.addEventListener("click", function () { pick("all"); });
     segFol.addEventListener("click", function () { pick("following"); });
 
-    view.append(h("h1", { class: "view-title" }, "Início"));
+    view.append(h("h1", { class: "view-title" }, "Início"), storiesRail());
     return api("/groups?mine=1").then(function (d) {
       view.append(composer({ groups: d.groups, onPosted: function (p) { if (feed) feed.prepend(p); } }));
       view.append(h("div", { class: "seg" }, segAll, segFol), catFilter, feedBox);
@@ -560,8 +1194,10 @@
         var text;
         var href = "#/";
         if (n.type === "comment") {
-          text = actor + " comentou na sua publicação.";
+          text = actor + " comentou no seu post.";
           if (n.post_id) href = "#/post/" + n.post_id;
+          else if (n.photo_id) href = "#/fotos";
+          else if (n.reel_id) href = "#/reels";
         } else if (n.type === "amen") {
           text = actor + (n.post_category === "oracao"
             ? " está orando pelo seu pedido. 🙏"
@@ -576,6 +1212,28 @@
         } else if (n.type === "prayer_answered") {
           text = actor + " marcou o pedido de oração como respondido. 🙌";
           if (n.post_id) href = "#/post/" + n.post_id;
+        } else if (n.type === "like") {
+          text = actor + " curtiu seu " + (n.photo_id ? "post de foto." : "vídeo.") + " ❤️";
+          href = n.photo_id ? "#/fotos" : "#/reels";
+        } else if (n.type === "comment_reply") {
+          text = actor + " respondeu seu comentário.";
+          if (n.post_id) href = "#/post/" + n.post_id;
+          else if (n.photo_id) href = "#/fotos";
+          else if (n.reel_id) href = "#/reels";
+        } else if (n.type === "share") {
+          text = actor + " compartilhou seu post. ↗";
+          if (n.post_id) href = "#/post/" + n.post_id;
+          else if (n.photo_id) href = "#/fotos";
+          else if (n.reel_id) href = "#/reels";
+        } else if (n.type === "post_approved") {
+          text = "Seu post foi aprovado e já está no feed! 🙏";
+          if (n.post_id) href = "#/post/" + n.post_id;
+          else if (n.photo_id) href = "#/fotos";
+          else if (n.reel_id) href = "#/reels";
+        } else if (n.type === "post_rejected") {
+          text = "Seu post foi recusado pela moderação." +
+            (n.rejection_reason ? " Motivo: " + n.rejection_reason : "");
+          href = "#/perfil";
         } else if (n.type === "group_join") {
           text = actor + " entrou no seu grupo" + (n.group_name ? " " + n.group_name : "") + ".";
           if (n.group_id) href = "#/grupo/" + n.group_id;
@@ -600,7 +1258,7 @@
     return api("/conversations").then(function (d) {
       if (!d.conversations.length) {
         view.append(h("p", { class: "empty" },
-          "Nenhuma conversa ainda. Para conversar no privado, vocês precisam se seguir mutuamente — encontre pessoas na aba Pessoas."));
+          "Nenhuma conversa ainda. Encontre pessoas na aba Pessoas e toque em Mensagem no perfil dela."));
         return;
       }
       d.conversations.forEach(function (c) {
@@ -649,7 +1307,7 @@
           avatar(d.user.name, d.user.username, null, d.user.has_avatar),
           h("h1", { class: "view-title", style: "margin:0;flex:1;min-width:0" },
             h("a", { href: "#/u/" + d.user.username, style: "color:inherit" }, d.user.name)));
-        if (d.can_send) {
+        if (d.can_send && d.mutual) {
           headRow.append(h("button", { class: "btn", type: "button", onclick: function () {
             startCall(d.user);
           } }, "📹 Videochamada"));
@@ -659,9 +1317,7 @@
         refreshBadges();
         if (!d.can_send) {
           formBox.replaceChildren(h("p", { class: "empty" },
-            d.mutual
-              ? "Não é possível enviar mensagens nesta conversa agora."
-              : "Para conversar no privado, vocês precisam se seguir mutuamente."));
+            "Não é possível enviar mensagens nesta conversa agora."));
           return;
         }
         if (!formBox.children.length) {
@@ -1000,6 +1656,27 @@
               video.muted = !video.muted;
               toast(video.muted ? "Som desligado" : "Som ligado 🔊");
             } }, "🔊 Som"),
+            h("button", { class: "reel-act", type: "button", onclick: function () {
+              if (video.requestFullscreen) video.requestFullscreen().catch(function () {});
+              else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+              video.muted = false;
+              video.play().catch(function () {});
+            } }, "⛶ Tela cheia"),
+            h("button", { class: "reel-act", type: "button", onclick: function () {
+              var countEl = h("b", {}, r.comments || 0);
+              modal("Comentários", function (close) {
+                return h("div", {}, genericComments("reel", r.id, countEl),
+                  h("div", { class: "modal-actions" },
+                    h("button", { class: "btn ghost", type: "button", onclick: close }, "Fechar")));
+              });
+            } }, "💬 " + (r.comments || 0)),
+            saveShareButtons("reel", r).map(function (b) { b.classList.add("reel-act"); return b; }),
+            r.mine ? h("button", { class: "reel-act", type: "button", onclick: function () {
+              editItemDialog("reel", r, function () { route(); });
+            } }, "✏️ Editar") : null,
+            (r.mine || me.is_admin) ? h("button", { class: "reel-act", type: "button", onclick: function () {
+              deleteItem("reel", r, card);
+            } }, "🗑️ Excluir") : null,
             r.mine ? null : h("button", { class: "reel-act", type: "button", onclick: function () {
               reelReportDialog(r, function () { card.remove(); });
             } }, "Denunciar"))));
@@ -1069,7 +1746,16 @@
                 ? "⚠️ Em revisão por denúncias"
                 : (REEL_STATUS[r.status] || r.status),
               r.report_count ? " · " + r.report_count + " denúncia(s)" : ""),
-            r.caption ? h("p", { class: "muted", style: "margin:4px 0 0" }, r.caption) : null));
+            r.caption ? h("p", { class: "muted", style: "margin:4px 0 0" }, r.caption) : null,
+            r.status === "rejected" && r.rejection_reason
+              ? h("p", { class: "error-text", style: "margin:4px 0 0" }, "Motivo: " + r.rejection_reason) : null,
+            h("div", { class: "profile-actions" },
+              h("button", { class: "btn ghost", type: "button", onclick: function () {
+                editItemDialog("reel", r, function () { route(); });
+              } }, "✏️ Editar"),
+              h("button", { class: "btn danger", type: "button", onclick: function (e) {
+                deleteItem("reel", r, e.target.closest("section"));
+              } }, "🗑️ Excluir"))));
         });
       }).catch(function () {});
       if (d.is_admin) extra.append(moderationCard());
@@ -1160,15 +1846,17 @@
 
     function itemCard(it) {
       var isPhoto = it.type === "photo";
-      var preview = isPhoto
-        ? h("img", { class: "photo-img", src: "/api/photos/" + it.id + "/image", alt: "Foto aguardando moderação" })
-        : h("video", { class: "reel-preview", src: "/api/reels/" + it.id + "/video", controls: true, preload: "metadata" });
+      var preview = it.type === "post"
+        ? h("p", { class: "post-body moderation-text" }, it.body || it.caption || "")
+        : isPhoto
+          ? h("img", { class: "photo-img", src: "/api/photos/" + it.id + "/image", alt: "Foto aguardando moderação" })
+          : h("video", { class: "reel-preview", src: "/api/reels/" + it.id + "/video", controls: true, preload: "metadata" });
       var reason = it.pending_reason === "reports"
         ? "⚠️ Denunciado (" + it.report_count + " denúncia(s)) — reprovar ou excluir tira a confiança da conta"
         : "🌱 Um dos 3 primeiros (" + it.author_approvals + "/3 aprovados)";
       var card = h("div", { class: "reel-queue-item" }, preview,
         h("p", { style: "margin:8px 0 0" },
-          h("b", {}, (isPhoto ? "📷 Foto" : "🎬 Vídeo") + " de " + it.author_name),
+          h("b", {}, (it.type === "post" ? "📝 Texto" : isPhoto ? "📷 Foto" : "🎬 Vídeo") + " de " + it.author_name),
           " (@" + it.author_username + ")" +
           (!isPhoto && it.category ? " · " + (REEL_CATEGORIES[it.category] || it.category) : "") +
           " · " + reason +
@@ -1176,10 +1864,10 @@
           (it.author_posting_blocked ? " · 🚫 bloqueada de postar" : "")),
         it.caption ? h("p", { class: "muted", style: "margin:4px 0 0" }, it.caption) : null);
       var actions = h("div", { class: "profile-actions" });
-      function review(action, label, confirmMsg) {
+      function review(action, label, confirmMsg, reason) {
         if (confirmMsg && !window.confirm(confirmMsg)) return;
         api("/admin/moderation/" + it.type + "/" + it.id + "/review",
-          { method: "POST", body: { action: action } })
+          { method: "POST", body: { action: action, reason: reason || null } })
           .then(function () {
             toast(action === "approve" ? "Aprovado e de volta ao feed! 🙏"
               : action === "delete" ? "Excluído definitivamente." : "Reprovado.");
@@ -1193,13 +1881,25 @@
         h("button", { class: "btn danger", type: "button", onclick: function () {
           review("delete", null, "Excluir definitivamente? O post e o arquivo somem de vez e não dá para desfazer.");
         } }, "🗑️ Excluir definitivo"));
-      if (it.pending_reason === "reports") {
-        actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () { review("reject"); } },
-          "❌ Reprovar (tira a confiança)"));
-      } else {
-        actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () { review("reject"); } },
-          "❌ Reprovar"));
-      }
+      actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () {
+        modal("Recusar post", function (close) {
+          var reason = h("textarea", { rows: "3", maxlength: "500",
+            placeholder: "Motivo da recusa (o autor vai ver). Ex.: conteúdo fora das diretrizes." });
+          var go = h("button", { class: "btn danger", type: "button" }, "Recusar");
+          go.addEventListener("click", function () {
+            close();
+            review("reject", null, null, reason.value.trim());
+          });
+          return h("div", {},
+            h("p", { class: "muted", style: "margin:0 0 10px" },
+              it.pending_reason === "reports"
+                ? "Este post foi denunciado. Recusar tira a confiança da conta."
+                : "O autor recebe aviso com o motivo."),
+            h("label", {}, "Motivo"), reason,
+            h("div", { class: "modal-actions" },
+              h("button", { class: "btn ghost", type: "button", onclick: close }, "Cancelar"), go));
+        });
+      } }, it.pending_reason === "reports" ? "❌ Recusar (tira a confiança)" : "❌ Recusar"));
       var blockBtn = h("button", { class: "btn ghost", type: "button" },
         it.author_posting_blocked ? "🔓 Desbloquear conta de postar" : "🚫 Bloquear conta de postar");
       blockBtn.addEventListener("click", function () {
@@ -1311,106 +2011,11 @@
     });
   }
 
-  function photoCommentsBox(photo, countEl) {
-    var list = h("div", {});
-    var box = h("div", { class: "comments" }, list);
-    var input = h("input", { type: "text", maxlength: "2000", placeholder: "Escreva um comentário…", "aria-label": "Comentário" });
-    var send = h("button", { class: "btn", type: "button" }, "Enviar");
-    var count = photo.comments;
-    function item(c) {
-      var el = h("div", { class: "comment" });
-      var tools = h("div", { class: "comment-tools" }, h("span", {}, timeAgo(c.created_at)));
-      if (c.can_delete) {
-        tools.append(h("button", { type: "button", onclick: function () {
-          if (!window.confirm("Apagar este comentário?")) return;
-          api("/photos/comments/" + c.id, { method: "DELETE" }).then(function () {
-            el.remove(); count--; countEl.textContent = count;
-          }).catch(function (e) { toast(e.message); });
-        } }, "Apagar"));
-      }
-      tools.append(h("button", { type: "button", onclick: function () {
-        modal("Denunciar comentário", function (close) {
-          var sel = h("select", {}, Object.keys(REASONS).map(function (k) { return h("option", { value: k }, REASONS[k]); }));
-          var go = h("button", { class: "btn", type: "button" }, "Enviar denúncia");
-          go.addEventListener("click", function () {
-            api("/photos/comments/" + c.id + "/report", { method: "POST", body: { reason: sel.value } })
-              .then(function () { close(); toast("Denúncia enviada. Obrigado por cuidar da comunidade."); })
-              .catch(function (e) { toast(e.message); });
-          });
-          return h("div", {}, h("label", {}, "Motivo"), sel,
-            h("div", { class: "modal-actions" },
-              h("button", { class: "btn ghost", type: "button", onclick: close }, "Cancelar"), go));
-        });
-      } }, "Denunciar"));
-      el.append(avatar(c.author_name, c.author_username, "avatar-sm", c.author_has_avatar),
-        h("div", { class: "comment-bubble" },
-          h("a", { class: "who", href: "#/u/" + c.author_username }, c.author_name),
-          h("p", {}, c.body), tools));
-      return el;
-    }
-    api("/photos/" + photo.id + "/comments").then(function (d) {
-      d.comments.forEach(function (c) { list.append(item(c)); });
-    }).catch(function (e) { list.append(h("p", { class: "error-text" }, e.message)); });
-    function submit() {
-      var body = input.value.trim();
-      if (!body) { input.focus(); return; }
-      send.disabled = true;
-      api("/photos/" + photo.id + "/comments", { method: "POST", body: { body: body } })
-        .then(function (d) {
-          input.value = ""; list.append(item(d.comment));
-          count++; countEl.textContent = count;
-        }).catch(function (e) { toast(e.message); })
-        .then(function () { send.disabled = false; input.focus(); });
-    }
-    send.addEventListener("click", submit);
-    input.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") { e.preventDefault(); submit(); }
-    });
-    box.append(h("div", { class: "chat-form" }, input, send));
-    return box;
-  }
-
   function renderPhotos() {
     view.append(h("h1", { class: "view-title" }, "📷 Fotos"));
     var feed = h("div", {});
     var extra = h("div", {});
     view.append(feed, extra);
-
-    function photoCard(p) {
-      var likeBtn = h("button", { class: "btn ghost", type: "button" },
-        (p.liked ? "❤️ " : "🤍 ") + p.likes);
-      likeBtn.addEventListener("click", function () {
-        api("/photos/" + p.id + "/like", { method: "POST", body: {} }).then(function (d) {
-          p.liked = d.liked; p.likes = d.likes;
-          likeBtn.textContent = (d.liked ? "❤️ " : "🤍 ") + d.likes;
-        }).catch(function (e) { toast(e.message); });
-      });
-      var countEl = h("span", {}, p.comments);
-      var commentsWrap = h("div", {});
-      var commentsOpen = false;
-      var commentBtn = h("button", { class: "btn ghost", type: "button" }, "💬 ", countEl);
-      commentBtn.addEventListener("click", function () {
-        commentsOpen = !commentsOpen;
-        commentsWrap.replaceChildren();
-        if (commentsOpen) commentsWrap.append(photoCommentsBox(p, countEl));
-      });
-      var card = h("section", { class: "card photo-post" },
-        h("div", { class: "photo-head" },
-          avatar(p.author_name, p.author_username, null, p.author_has_avatar),
-          h("div", {},
-            h("a", { class: "who", href: "#/u/" + p.author_username },
-              p.author_name + (p.author_is_verified ? " ✔️" : "")),
-            h("span", { class: "muted", style: "display:block;font-size:12.5px" }, timeAgo(p.created_at)))),
-        h("img", { class: "photo-img", src: "/api/photos/" + p.id + "/image", alt: p.caption || "Foto da comunidade", loading: "lazy" }),
-        p.caption ? h("p", { class: "photo-caption" },
-          h("b", {}, "@" + p.author_username + " "), p.caption) : null,
-        h("div", { class: "profile-actions" }, likeBtn, commentBtn,
-          p.mine ? null : h("button", { class: "btn ghost", type: "button", onclick: function () {
-            photoReportDialog(p, function () { card.remove(); });
-          } }, "Denunciar")),
-        commentsWrap);
-      return card;
-    }
 
     function uploadCard(d) {
       if (d.posting_blocked) {
@@ -1526,7 +2131,16 @@
                   ? "⚠️ Em revisão por denúncias"
                   : (PHOTO_STATUS[p.status] || p.status),
                 p.report_count ? " · " + p.report_count + " denúncia(s)" : ""),
-              p.caption ? h("p", { class: "muted", style: "margin:4px 0 0" }, p.caption) : null));
+              p.caption ? h("p", { class: "muted", style: "margin:4px 0 0" }, p.caption) : null,
+              p.status === "rejected" && p.rejection_reason
+                ? h("p", { class: "error-text", style: "margin:4px 0 0" }, "Motivo: " + p.rejection_reason) : null,
+              h("div", { class: "profile-actions" },
+                h("button", { class: "btn ghost", type: "button", onclick: function () {
+                  editItemDialog("photo", p, function () { route(); });
+                } }, "✏️ Editar"),
+                h("button", { class: "btn danger", type: "button", onclick: function (e) {
+                  deleteItem("photo", p, e.target.closest("section"));
+                } }, "🗑️ Excluir"))));
           });
         }).catch(function () {});
         if (d.is_admin) extra.append(moderationCard());
@@ -1580,10 +2194,27 @@
         }));
         if (u.can_message) {
           actions.append(h("a", { class: "btn", href: "#/mensagens/" + u.username, style: "display:inline-flex;align-items:center" }, "💬 Mensagem"));
-          actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () {
-            startCall({ name: u.name, username: u.username, has_avatar: u.has_avatar });
-          } }, "📹 Videochamada"));
+          if (u.is_following && u.follows_me) {
+            actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () {
+              startCall({ name: u.name, username: u.username, has_avatar: u.has_avatar });
+            } }, "📹 Videochamada"));
+          }
         }
+        var muteBtn = h("button", { class: "btn ghost", type: "button" },
+          u.is_muted ? "🔊 Dessilenciar" : "🔇 Silenciar");
+        muteBtn.addEventListener("click", function () {
+          muteBtn.disabled = true;
+          api("/users/" + u.username + "/mute", { method: u.is_muted ? "DELETE" : "POST", body: {} })
+            .then(function (d) {
+              u.is_muted = d.is_muted;
+              muteBtn.textContent = u.is_muted ? "🔊 Dessilenciar" : "🔇 Silenciar";
+              toast(u.is_muted
+                ? "Silenciado. Você não verá mais os posts de " + u.name + " no feed."
+                : "Dessilenciado. Os posts de " + u.name + " voltam ao seu feed.");
+            }).catch(function (e) { toast(e.message); })
+            .then(function () { muteBtn.disabled = false; });
+        });
+        actions.append(muteBtn);
         actions.append(h("button", { class: "btn ghost", type: "button", onclick: function () {
           reportDialog("user", u.id);
         } }, "Denunciar"));
@@ -1595,6 +2226,10 @@
         } }, "Bloquear"));
       }
       view.append(h("div", { class: "card profile-head" },
+        u.has_cover ? h("img", { class: "profile-cover",
+          src: "/api/users/" + encodeURIComponent(u.username) + "/cover" +
+            (u.is_me && coverVersion ? "?v=" + coverVersion : ""),
+          alt: "Capa de " + u.name }) : null,
         h("div", { class: "profile-top" }, avatar(u.name, u.username, "avatar-lg", u.has_avatar),
           h("div", {}, h("h1", {}, u.name), h("span", { class: "muted" }, "@" + u.username))),
         u.bio ? h("p", { class: "profile-bio" }, u.bio) : null,
@@ -1618,13 +2253,7 @@
       if (u.is_blocked) {
         view.append(h("p", { class: "empty" }, "Você bloqueou esta pessoa. Desbloqueie para ver o perfil novamente."));
       } else {
-        if (!u.is_me && !u.can_message) {
-          view.append(h("p", { class: "muted", style: "font-size:13px;text-align:center;margin:0 0 12px" },
-            u.follows_me
-              ? "Siga de volta para vocês poderem conversar no privado."
-              : "Sigam-se mutuamente para conversar no privado."));
-        }
-        var profileFeed = feedList({ author: u.username }, u.is_me ? "Você ainda não publicou nada." : "Nenhuma publicação ainda.");
+        var profileFeed = unifiedFeed({ author: u.username }, u.is_me ? "Você ainda não publicou nada." : "Nenhuma publicação ainda.");
         profileFeed.el.id = "profile-posts";
         view.append(profileFeed.el);
       }
@@ -1796,7 +2425,126 @@
       }).catch(function () {});
     }
 
-    view.append(h("h1", { class: "view-title" }, "Minha conta"), moderationEntry, photoCard, form,
+
+    // ----- foto de capa -----
+    var coverPreview = h("div", {});
+    var coverFile = h("input", { type: "file", accept: "image/*", hidden: true, "aria-label": "Escolher foto de capa" });
+    var coverChange = h("button", { class: "btn", type: "button" }, "Alterar capa");
+    var coverRemove = h("button", { class: "btn ghost", type: "button" }, "Remover capa");
+    function drawCover() {
+      coverPreview.replaceChildren(me.has_cover
+        ? h("img", { class: "profile-cover", alt: "Minha capa",
+            src: "/api/users/" + encodeURIComponent(me.username) + "/cover" +
+              (coverVersion ? "?v=" + coverVersion : "") })
+        : h("p", { class: "muted", style: "margin:0" }, "Sem capa ainda. Uma foto larga fica bonita no perfil."));
+      coverRemove.hidden = !me.has_cover;
+      coverChange.textContent = me.has_cover ? "Alterar capa" : "Adicionar capa";
+    }
+    coverChange.addEventListener("click", function () { coverFile.click(); });
+    coverRemove.addEventListener("click", function () {
+      coverRemove.disabled = true;
+      api("/me/cover", { method: "DELETE" }).then(function () {
+        me.has_cover = false; coverVersion = Date.now(); drawCover(); toast("Capa removida.");
+      }).catch(function (e) { toast(e.message); })
+        .then(function () { coverRemove.disabled = false; });
+    });
+    coverFile.addEventListener("change", function () {
+      var file = coverFile.files && coverFile.files[0];
+      if (!file) return;
+      if (!/^image\//.test(file.type)) { toast("Escolha um arquivo de imagem."); coverFile.value = ""; return; }
+      if (file.size > 15 * 1024 * 1024) { toast("Imagem grande demais. Escolha uma menor."); coverFile.value = ""; return; }
+      coverChange.disabled = true; coverChange.textContent = "Enviando…";
+      var reader = new FileReader();
+      reader.onerror = function () {
+        coverFile.value = ""; toast("Não consegui ler essa imagem. Tente outra.");
+        coverChange.disabled = false; drawCover();
+      };
+      reader.onload = function () {
+        coverFile.value = "";
+        var img = new Image();
+        img.onerror = reader.onerror;
+        img.onload = function () {
+          // Recorte largo (proporção de capa) do centro, máx. 1600x600.
+          var targetRatio = 1600 / 600;
+          var sw = img.naturalWidth, sh = img.naturalHeight;
+          if (sw / sh > targetRatio) sw = Math.round(sh * targetRatio);
+          else sh = Math.round(sw / targetRatio);
+          var scale = Math.min(1, 1600 / sw);
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(sw * scale));
+          canvas.height = Math.max(1, Math.round(sh * scale));
+          canvas.getContext("2d").drawImage(img,
+            (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh,
+            0, 0, canvas.width, canvas.height);
+          api("/me/cover", { method: "PUT", body: { cover: canvas.toDataURL("image/jpeg", 0.85) } })
+            .then(function () {
+              me.has_cover = true; coverVersion = Date.now(); drawCover();
+              toast("Capa atualizada! 🖼️");
+            }).catch(function (e) { toast(e.message); drawCover(); })
+            .then(function () { coverChange.disabled = false; });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+    drawCover();
+    var coverCard = h("section", { class: "card" },
+      h("h2", { style: "margin:0 0 10px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Foto de capa"),
+      coverPreview,
+      h("div", { class: "profile-actions" }, coverChange, coverRemove, coverFile));
+
+    // ----- trocar senha -----
+    var pwCurrent = h("input", { type: "password", autocomplete: "current-password", "aria-label": "Senha atual" });
+    var pwNew = h("input", { type: "password", autocomplete: "new-password", "aria-label": "Nova senha" });
+    var pwErr = h("p", { class: "error-text", hidden: true });
+    var pwBtn = h("button", { class: "btn", type: "button" }, "Trocar senha");
+    pwBtn.addEventListener("click", function () {
+      pwErr.hidden = true; pwBtn.disabled = true;
+      api("/me/password", { method: "POST", body: {
+        current_password: pwCurrent.value, new_password: pwNew.value } })
+        .then(function () {
+          pwCurrent.value = ""; pwNew.value = "";
+          toast("Senha trocada. 🔐");
+        }).catch(function (e) { pwErr.textContent = e.message; pwErr.hidden = false; })
+        .then(function () { pwBtn.disabled = false; });
+    });
+    var passwordCard = h("section", { class: "card panel-form" },
+      h("h2", { style: "margin:0 0 10px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Trocar senha"),
+      h("div", { class: "field" }, h("label", {}, "Senha atual"), pwCurrent),
+      h("div", { class: "field" }, h("label", {}, "Nova senha (mínimo 8 caracteres)"), pwNew),
+      pwErr, pwBtn);
+
+    // ----- salvos e silenciados -----
+    var mutesBox = h("div", {});
+    var socialCard = h("section", { class: "card" },
+      h("h2", { style: "margin:0 0 10px;font:700 17px Manrope,sans-serif;color:#142a43" }, "Meus salvos e silenciados"),
+      h("div", { class: "profile-actions" },
+        h("a", { class: "btn", href: "#/salvos", style: "display:inline-flex;align-items:center" }, "🔖 Ver posts salvos"),
+        h("a", { class: "btn ghost", href: "#/buscar", style: "display:inline-flex;align-items:center" }, "🔎 Buscar")),
+      mutesBox);
+    api("/me/mutes").then(function (d) {
+      if (!d.users.length) {
+        mutesBox.append(h("p", { class: "muted", style: "margin:10px 0 0" },
+          "Ninguém silenciado. Silenciar esconde os posts da pessoa do seu feed, sem bloquear."));
+        return;
+      }
+      mutesBox.append(h("p", { class: "muted", style: "margin:10px 0" }, "Pessoas silenciadas:"));
+      d.users.forEach(function (u) {
+        var row = h("div", { class: "card person" },
+          avatar(u.name, u.username, null, u.has_avatar),
+          h("div", { class: "person-info" },
+            h("a", { href: "#/u/" + u.username }, u.name),
+            h("span", {}, "@" + u.username)),
+          h("button", { class: "btn ghost", type: "button", onclick: function () {
+            api("/users/" + u.username + "/mute", { method: "DELETE" }).then(function () {
+              row.remove(); toast(u.name + " dessilenciado(a).");
+            }).catch(function (e) { toast(e.message); });
+          } }, "Dessilenciar"));
+        mutesBox.append(row);
+      });
+    }).catch(function () {});
+
+    view.append(h("h1", { class: "view-title" }, "Minha conta"), moderationEntry, coverCard, photoCard, form, socialCard, passwordCard,
       h("section", { class: "card danger-zone" }, h("h2", {}, "Excluir conta"),
         h("p", {}, "Você pode apagar sua conta e todos os seus dados a qualquer momento."), delBtn),
       h("p", { class: "muted", style: "font-size:13px;text-align:center" },
@@ -2097,7 +2845,7 @@
     var parts = window.location.hash.replace(/^#\/?/, "").split("/");
     var page = parts[0] || "home";
     if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
-    var tab = { home: "home", biblia: "biblia", grupos: "grupos", grupo: "grupos", pessoas: "pessoas", mensagens: "mensagens", perfil: "perfil", u: "perfil", conta: "perfil", moderacao: "perfil", apoie: "perfil", reels: "reels", fotos: "fotos", notificacoes: "home", post: "home" }[page] || "home";
+    var tab = { home: "home", biblia: "biblia", grupos: "grupos", grupo: "grupos", pessoas: "pessoas", mensagens: "mensagens", perfil: "perfil", u: "perfil", conta: "perfil", moderacao: "perfil", apoie: "perfil", reels: "reels", fotos: "fotos", salvos: "perfil", buscar: "pessoas", notificacoes: "home", post: "home" }[page] || "home";
     if (page === "u" && decodeURIComponent(parts[1] || "") !== me.username) tab = "pessoas";
     document.querySelectorAll(".tabs a, .top-tabs a").forEach(function (a) {
       a.classList.toggle("active", a.dataset.tab === tab);
@@ -2125,6 +2873,8 @@
       case "apoie": job = renderApoie(); break;
       case "reels": job = renderReels(); break;
       case "fotos": job = renderPhotos(); break;
+      case "salvos": job = renderSaved(); break;
+      case "buscar": job = renderSearch(); break;
       default: job = renderHome();
     }
     job.catch(function (e) {

@@ -4,6 +4,7 @@ const pool = require("../db/pool");
 const { requireAuth, attachUser, requireAdmin } = require("../middleware/auth");
 const { wrap, parseId } = require("../lib/http");
 const moderation = require("../lib/moderation");
+const { notify } = require("../lib/notify");
 
 // Posts de foto (estilo Instagram) + fila única de moderação foto+vídeo.
 // Qualquer usuário logado posta foto; a confiança é a mesma dos Reels
@@ -44,6 +45,9 @@ function publicPhoto(row) {
     likes: Number(row.likes || 0), liked: !!row.liked,
     comments: Number(row.comments || 0),
     report_count: Number(row.report_count || 0), mine: !!row.mine,
+    rejection_reason: row.rejection_reason || null,
+    saved: !!row.saved, shared: !!row.shared,
+    share_count: Number(row.share_count || 0),
     pending_reason: row.pending_reason || null,
     author_trusted: !!row.author_trusted,
     author_approvals: Number(row.author_approvals || 0),
@@ -53,6 +57,10 @@ function publicPhoto(row) {
 
 const PHOTO_SELECT = `
   SELECT p.id, p.author_id, p.caption, p.status, p.created_at, p.report_count, p.pending_reason,
+         p.rejection_reason,
+         EXISTS (SELECT 1 FROM saved_items s WHERE s.user_id = $1 AND s.kind = 'photo' AND s.target_id = p.id) AS saved,
+         EXISTS (SELECT 1 FROM shares s WHERE s.user_id = $1 AND s.kind = 'photo' AND s.target_id = p.id) AS shared,
+         (SELECT COUNT(*) FROM shares s WHERE s.kind = 'photo' AND s.target_id = p.id) AS share_count,
          (u.reels_trusted OR u.is_admin) AS author_trusted,
          u.reels_approval_count AS author_approvals,
          u.posting_blocked AS author_posting_blocked,
@@ -69,7 +77,9 @@ const PHOTO_SELECT = `
 const BLOCK_FILTER = `
   AND NOT EXISTS (SELECT 1 FROM blocks b
                    WHERE (b.blocker_id = $1 AND b.blocked_id = p.author_id)
-                      OR (b.blocker_id = p.author_id AND b.blocked_id = $1))`;
+                      OR (b.blocker_id = p.author_id AND b.blocked_id = $1))
+  AND (p.author_id = $1 OR NOT EXISTS (
+    SELECT 1 FROM mutes m WHERE m.muter_id = $1 AND m.muted_id = p.author_id))`;
 
 async function meInfo(userId) {
   const me = await pool.query(
@@ -194,6 +204,7 @@ router.post("/photos/:id/like", wrap(async (req, res) => {
       "INSERT INTO photo_likes (photo_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
       [id, req.user.id]);
     liked = true;
+    await notify({ userId: photo.author_id, actorId: req.user.id, type: "like", photoId: id });
   }
   const count = await pool.query(
     "SELECT COUNT(*)::int AS n FROM photo_likes WHERE photo_id = $1", [id]);
@@ -201,7 +212,7 @@ router.post("/photos/:id/like", wrap(async (req, res) => {
 }));
 
 const COMMENT_SELECT = `
-  SELECT c.id, c.body, c.created_at,
+  SELECT c.id, c.body, c.created_at, c.parent_id, c.author_id,
          u.name AS author_name, u.username AS author_username,
          (u.avatar_data IS NOT NULL) AS author_has_avatar,
          (c.author_id = $1 OR $2::boolean) AS can_delete
@@ -232,11 +243,25 @@ router.post("/photos/:id/comments", commentLimiter, wrap(async (req, res) => {
   if (!body || body.length > 2000) {
     return res.status(400).json({ error: "Escreva entre 1 e 2000 caracteres." });
   }
+  let parentId = null;
+  let parentAuthor = null;
+  if (req.body.parent_id !== undefined && req.body.parent_id !== null && req.body.parent_id !== "") {
+    parentId = parseId(req.body.parent_id);
+    if (!parentId) return res.status(400).json({ error: "Comentário inválido." });
+    const parent = await pool.query(
+      "SELECT author_id FROM photo_comments WHERE id = $1 AND photo_id = $2", [parentId, id]);
+    if (!parent.rows[0]) return res.status(404).json({ error: "Comentário não encontrado." });
+    parentAuthor = parent.rows[0].author_id;
+  }
   const inserted = await pool.query(
-    "INSERT INTO photo_comments (photo_id, author_id, body) VALUES ($1, $2, $3) RETURNING id",
-    [id, req.user.id, body]);
+    "INSERT INTO photo_comments (photo_id, author_id, body, parent_id) VALUES ($1, $2, $3, $4) RETURNING id",
+    [id, req.user.id, body, parentId]);
   const result = await pool.query(
     `${COMMENT_SELECT} WHERE c.id = $3`, [req.user.id, req.user.is_admin, inserted.rows[0].id]);
+  await notify({ userId: photo.author_id, actorId: req.user.id, type: "comment", photoId: id });
+  if (parentAuthor && String(parentAuthor) !== String(photo.author_id)) {
+    await notify({ userId: parentAuthor, actorId: req.user.id, type: "comment_reply", photoId: id });
+  }
   res.status(201).json({ comment: result.rows[0] });
 }));
 
@@ -274,6 +299,37 @@ router.post("/photos/comments/:id/report", reportLimiter, wrap(async (req, res) 
   res.json({ ok: true, already_reported: !inserted.rows[0] });
 }));
 
+// Editar a legenda da própria foto.
+router.patch("/photos/:id", wrap(async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(404).json({ error: "Foto não encontrada." });
+  const found = await pool.query("SELECT author_id FROM photo_posts WHERE id = $1", [id]);
+  if (!found.rows[0]) return res.status(404).json({ error: "Foto não encontrada." });
+  if (String(found.rows[0].author_id) !== String(req.user.id)) {
+    return res.status(403).json({ error: "Você só pode editar a sua própria foto." });
+  }
+  const caption = typeof req.body.caption === "string" ? req.body.caption.trim().slice(0, 500) : "";
+  await pool.query("UPDATE photo_posts SET caption = $2 WHERE id = $1", [id, caption]);
+  res.json({ ok: true, caption });
+}));
+
+// Excluir a foto de verdade (autor ou admin): some de feed, perfil e
+// Fotos, e apaga arquivo, comentários, curtidas, denúncias, salvos e
+// compartilhamentos junto.
+router.delete("/photos/:id", wrap(async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(404).json({ error: "Foto não encontrada." });
+  const found = await pool.query("SELECT author_id FROM photo_posts WHERE id = $1", [id]);
+  if (!found.rows[0]) return res.status(404).json({ error: "Foto não encontrada." });
+  if (String(found.rows[0].author_id) !== String(req.user.id) && !req.user.is_admin) {
+    return res.status(403).json({ error: "Você não pode apagar esta foto." });
+  }
+  await pool.query("DELETE FROM saved_items WHERE kind = 'photo' AND target_id = $1", [id]);
+  await pool.query("DELETE FROM shares WHERE kind = 'photo' AND target_id = $1", [id]);
+  await pool.query("DELETE FROM photo_posts WHERE id = $1", [id]);
+  res.json({ ok: true });
+}));
+
 // Denunciar foto: limiar depende da confiança da conta (1 ou 3).
 router.post("/photos/:id/report", reportLimiter, wrap(async (req, res) => {
   const id = parseId(req.params.id);
@@ -292,9 +348,11 @@ router.get("/admin/moderation/count", wrap(async (req, res) => {
   const result = await pool.query(
     `SELECT
        (SELECT COUNT(*)::int FROM photo_posts WHERE status = 'pending') AS photos,
-       (SELECT COUNT(*)::int FROM reels WHERE status = 'pending') AS reels`);
-  const row = result.rows[0] || { photos: 0, reels: 0 };
-  res.json({ pending: row.photos + row.reels, photos: row.photos, reels: row.reels });
+       (SELECT COUNT(*)::int FROM reels WHERE status = 'pending') AS reels,
+       (SELECT COUNT(*)::int FROM posts WHERE status = 'pending') AS posts`);
+  const row = result.rows[0] || { photos: 0, reels: 0, posts: 0 };
+  res.json({ pending: row.photos + row.reels + row.posts,
+             photos: row.photos, reels: row.reels, posts: row.posts });
 }));
 
 router.get("/admin/moderation/queue", wrap(async (req, res) => {
@@ -311,7 +369,32 @@ router.get("/admin/moderation/queue", wrap(async (req, res) => {
             0 AS likes, FALSE AS liked, FALSE AS mine, r.author_id
      FROM reels r JOIN users u ON u.id = r.author_id
      WHERE r.status = 'pending' ORDER BY r.id ASC LIMIT 50`);
+  const texts = await pool.query(
+    `SELECT p.id, p.body, p.category, p.bible_reference, p.status, p.created_at,
+            p.report_count, p.pending_reason, p.author_id,
+            (u.reels_trusted OR u.is_admin) AS author_trusted,
+            u.reels_approval_count AS author_approvals,
+            u.posting_blocked AS author_posting_blocked,
+            u.name AS author_name, u.username AS author_username,
+            (u.avatar_data IS NOT NULL) AS author_has_avatar,
+            u.is_verified AS author_is_verified, u.is_commercial AS author_is_commercial
+     FROM posts p JOIN users u ON u.id = p.author_id
+     WHERE p.status = 'pending' ORDER BY p.id ASC LIMIT 50`);
   const items = [
+    ...texts.rows.map((r) => ({
+      type: "post", id: r.id, author_id: r.author_id, body: r.body,
+      category: r.category, bible_reference: r.bible_reference,
+      caption: r.body, status: r.status, created_at: r.created_at,
+      report_count: Number(r.report_count || 0),
+      pending_reason: r.pending_reason || null,
+      author_name: r.author_name, author_username: r.author_username,
+      author_has_avatar: !!r.author_has_avatar,
+      author_is_verified: !!r.author_is_verified,
+      author_is_commercial: !!r.author_is_commercial,
+      author_trusted: !!r.author_trusted,
+      author_approvals: Number(r.author_approvals || 0),
+      author_posting_blocked: !!r.author_posting_blocked
+    })),
     ...photos.rows.map((r) => ({ type: "photo", ...publicPhoto(r) })),
     ...reels.rows.map((r) => ({
       type: "reel", id: r.id, author_id: r.author_id, category: r.category, caption: r.caption,
@@ -333,14 +416,14 @@ router.get("/admin/moderation/queue", wrap(async (req, res) => {
 // approve = aprovar/devolver pro feed; reject = reprovar;
 // delete = excluir definitivo (apaga de vez).
 router.post("/admin/moderation/:type/:id/review", wrap(async (req, res) => {
-  const kind = req.params.type === "photo" ? "photo"
-    : req.params.type === "reel" ? "reel" : null;
+  const kind = ["photo", "reel", "post"].includes(req.params.type)
+    ? req.params.type : null;
   const id = parseId(req.params.id);
   const action = req.body.action;
   if (!kind || !id || !["approve", "reject", "delete"].includes(action)) {
     return res.status(400).json({ error: "Pedido inválido." });
   }
-  const result = await moderation.reviewPost(kind, id, action, req.user.id);
+  const result = await moderation.reviewPost(kind, id, action, req.user.id, req.body.reason);
   if (result.error) return res.status(result.status).json({ error: result.error });
   res.json(result);
 }));
