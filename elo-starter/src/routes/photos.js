@@ -53,7 +53,7 @@ function publicPhoto(row) {
 
 const PHOTO_SELECT = `
   SELECT p.id, p.author_id, p.caption, p.status, p.created_at, p.report_count, p.pending_reason,
-         u.reels_trusted AS author_trusted,
+         (u.reels_trusted OR u.is_admin) AS author_trusted,
          u.reels_approval_count AS author_approvals,
          u.posting_blocked AS author_posting_blocked,
          u.name AS author_name, u.username AS author_username,
@@ -128,7 +128,7 @@ router.post("/photos", uploadLimiter,
     if (data.length > MAX_BYTES) {
       return res.status(413).json({ error: "Foto grande demais (máximo 5 MB)." });
     }
-    const trusted = !!me.reels_trusted;
+    const trusted = moderation.isTrusted(me); // admin já nasce confiável
     const inserted = await pool.query(
       `INSERT INTO photo_posts (author_id, caption, image_data, mime_type,
                                 size_bytes, status, pending_reason)
@@ -287,12 +287,22 @@ router.post("/photos/:id/report", reportLimiter, wrap(async (req, res) => {
 
 // ---------- Fila única de moderação (foto + vídeo) ----------
 
+// Contagem de pendentes para o selo do botão Moderação em Minha conta.
+router.get("/admin/moderation/count", wrap(async (req, res) => {
+  const result = await pool.query(
+    `SELECT
+       (SELECT COUNT(*)::int FROM photo_posts WHERE status = 'pending') AS photos,
+       (SELECT COUNT(*)::int FROM reels WHERE status = 'pending') AS reels`);
+  const row = result.rows[0] || { photos: 0, reels: 0 };
+  res.json({ pending: row.photos + row.reels, photos: row.photos, reels: row.reels });
+}));
+
 router.get("/admin/moderation/queue", wrap(async (req, res) => {
   const photos = await pool.query(
     `${PHOTO_SELECT} WHERE p.status = 'pending' ORDER BY p.id ASC LIMIT 50`, [req.user.id]);
   const reels = await pool.query(
     `SELECT r.id, r.category, r.caption, r.status, r.created_at, r.report_count,
-            r.pending_reason, u.reels_trusted AS author_trusted,
+            r.pending_reason, (u.reels_trusted OR u.is_admin) AS author_trusted,
             u.reels_approval_count AS author_approvals,
             u.posting_blocked AS author_posting_blocked,
             u.name AS author_name, u.username AS author_username,

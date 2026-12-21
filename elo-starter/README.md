@@ -15,6 +15,7 @@ Rede social evangélica para conversar sobre a Bíblia, formar grupos e fazer am
 - **Moderação:** denunciar publicação, comentário, perfil, grupo e mensagem; painel `/admin` para esconder conteúdo, apagar grupo, **suspender contas** (7/30/90 dias ou permanente) e reativar.
 - **Apoio voluntário:** página “💛 Apoie o ELO” (`#/apoie`) com contribuição voluntária de qualquer valor para manter o servidor e os e-mails. Nada é processado dentro do app: a página mostra a chave Pix oficial do ELO (com botão de copiar e QR Code Pix estático sem valor fixo) e/ou o link externo (`APOIO_LINK`). A variável `APOIO_PIX_CHAVE` no Render, se definida, troca a chave padrão.
 - **Aplicativo Android:** botão “📱 Baixar o aplicativo” na página inicial e na comunidade, baixando o APK assinado de `/downloads/elo-app.apk`. O botão some dentro do aplicativo instalado (detecção por `android-app://`/display-mode standalone).
+- **Acesso à moderação (v0.4.12):** botão **🛡️ Moderação** bem visível em *Minha conta* (só para a conta administradora), com selo do número de itens pendentes (foto+vídeo), abrindo a tela `#/moderacao` com a fila única. O administrador é definido pela variável **`ADMIN_EMAIL`** no Render: na subida, o `setup.js` promove a conta desse e-mail a admin e confiável (publica direto, sem a regra dos 3 posts; denúncia em post do admin segue o limiar de confiável, 3). Sem `ADMIN_EMAIL`, nenhuma conta é admin e a moderação não aparece para ninguém.
 - **Menu (v0.4.11):** barra inferior com 5 itens (Início, Reels, Fotos, Mensagens, Perfil); Bíblia, Grupos e Pessoas numa fileira visível no topo, abaixo do cabeçalho. Ícones com tamanho fixo no HTML (22px) e CSS/JS versionados + service worker network-first para CSS/JS, para HTML novo nunca combinar com CSS antigo em cache (causa dos ícones gigantes na v0.4.10).
 - **Reels e Fotos:** aba 🎬 Reels (vídeos verticais em tela cheia — Divulgação, Comercial, Conteúdo Cristão — só contas comerciais/verificadas postam, até 60s/20 MB) e aba 📷 Fotos (posts de foto com legenda, curtir, comentar e denunciar; qualquer usuário posta, foto reduzida no aparelho, até 5 MB). **Moderação unificada:** o selo de confiável é único por conta (foto+vídeo somados): os 3 primeiros posts ficam pendentes; depois de 3 aprovados, publica direto. Denúncia tira do feed com 1 denúncia (conta não confiável) ou 3 de pessoas diferentes (confiável), sem apagar, e volta à fila única do admin (aprovar/devolver, excluir definitivo, reprovar, bloquear conta de postar via `users.posting_blocked`). Reprovar/excluir denunciado tira a confiança. Vídeos e fotos ficam no PostgreSQL (BYTEA) — solução inicial sem custo novo; atenção ao espaço do plano gratuito do banco.
 - **PWA:** instalável na tela inicial do celular (`manifest.json`, `sw.js`, ícones 192/512). O service worker cacheia só arquivos estáticos públicos — nunca `/api` nem páginas com dados pessoais.
@@ -47,22 +48,22 @@ Variáveis de ambiente do Web Service:
 | `SESSION_SECRET` | texto aleatório com 32+ caracteres (`node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`) |
 | `APP_URL` | endereço público do site, ex.: `https://elo.onrender.com` (sem barra no final) |
 | `BREVO_API_KEY`, `MAIL_FROM` | chave de API do Brevo (começa com `xkeysib-`) e remetente confirmado (veja abaixo) |
+| `ADMIN_EMAIL` | e-mail da sua conta no ELO; na subida ela vira administradora e confiável (botão 🛡️ Moderação em *Minha conta*) |
 
 Build: `npm install` · Start: `node src/db/setup.js && npm start` (roda as migrações idempotentes e tenta o seed). Depois do deploy, teste `/api/health`.
 
 **E-mail:** o ELO envia pela **API HTTPS do Brevo** (`BREVO_API_KEY`), porque o plano gratuito do Render bloqueia as portas de SMTP (25/465/587) e o envio tradicional falha com *Connection timeout*. Sem `BREVO_API_KEY`, ele tenta SMTP (`SMTP_HOST` etc.), útil só em plano pago ou local.
 
 ## Criar o primeiro administrador
-Crie sua conta normalmente pelo site e, no banco, execute:
+Crie sua conta normalmente pelo site e defina a variável **`ADMIN_EMAIL`** com o e-mail dessa conta:
 
-```sql
-UPDATE users SET is_admin = TRUE WHERE username = 'seu_usuario';
-```
+- **No Render:** seu Web Service → *Environment* → *Add Environment Variable* → `ADMIN_EMAIL` = e-mail da sua conta no ELO → salvar (o redeploy é automático). Na subida, o `setup.js` promove a conta a administradora e confiável e o seed cria os grupos iniciais.
+- **Local:** coloque `ADMIN_EMAIL=seu@email.com` no `.env` e rode `node src/db/setup.js`.
 
-Depois, o link **Moderação** aparece no topo da comunidade (ou acesse `/admin`).
+O e-mail vai só no painel do Render (ou no `.env` local) — nunca no GitHub nem por conversa. Depois, entre no ELO → *Minha conta* → botão **🛡️ Moderação** (com o número de pendentes), ou acesse `#/moderacao` / `/admin`. A conta admin já nasce confiável: foto e vídeo dela publicam direto, sem a regra dos 3 posts.
 
 ## Conteúdo inicial (recomendado)
-Com o administrador criado, rode `database/seed_inicial.sql` para criar os grupos Estudo da Bíblia, Pedidos de Oração, Jovens e Testemunhos, com publicações de boas-vindas. Pode rodar mais de uma vez sem duplicar.
+Com o administrador criado (via `ADMIN_EMAIL`, o seed roda sozinho na subida), rode `database/seed_inicial.sql` para criar os grupos Estudo da Bíblia, Pedidos de Oração, Jovens e Testemunhos, com publicações de boas-vindas. Pode rodar mais de uma vez sem duplicar.
 
 ## Antes de abrir ao público
 O que dependia de código já foi feito (confirmação de e-mail, bloqueio, denúncia ampliada, suspensão, diretrizes e seed inicial). O que ainda depende de você:

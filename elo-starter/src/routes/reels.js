@@ -53,7 +53,7 @@ function publicReel(row) {
 const REEL_SELECT = `
   SELECT r.id, r.author_id, r.category, r.caption, r.status, r.duration_seconds,
          r.created_at, r.report_count, r.pending_reason,
-         u.reels_trusted AS author_trusted,
+         (u.reels_trusted OR u.is_admin) AS author_trusted,
          u.reels_approval_count AS author_approvals,
          u.posting_blocked AS author_posting_blocked,
          u.name AS author_name, u.username AS author_username,
@@ -96,7 +96,7 @@ router.get("/reels/mine", wrap(async (req, res) => {
   const result = await pool.query(
     `${REEL_SELECT} WHERE r.author_id = $1 ORDER BY r.id DESC LIMIT 50`, [req.user.id]);
   const me = await pool.query(
-    "SELECT reels_trusted, reels_approval_count, posting_blocked FROM users WHERE id = $1", [req.user.id]);
+    "SELECT is_admin, reels_trusted, reels_approval_count, posting_blocked FROM users WHERE id = $1", [req.user.id]);
   res.json({
     reels: result.rows.map(publicReel),
     posting_blocked: !!(me.rows[0] && me.rows[0].posting_blocked),
@@ -109,7 +109,7 @@ router.post("/reels", uploadLimiter,
   express.raw({ type: ["video/mp4", "video/webm"], limit: MAX_BYTES }),
   wrap(async (req, res) => {
     const me = await pool.query(
-      `SELECT is_commercial, is_verified, reels_trusted, reels_approval_count, posting_blocked,
+      `SELECT is_commercial, is_verified, is_admin, reels_trusted, reels_approval_count, posting_blocked,
               (suspended_until IS NOT NULL AND suspended_until > NOW()) AS suspended
        FROM users WHERE id = $1`, [req.user.id]);
     const user = me.rows[0];
@@ -144,7 +144,7 @@ router.post("/reels", uploadLimiter,
     if (data.length > MAX_BYTES) {
       return res.status(413).json({ error: "Vídeo grande demais (máximo 20 MB)." });
     }
-    const trusted = !!user.reels_trusted;
+    const trusted = moderation.isTrusted(user); // admin já nasce confiável
     const inserted = await pool.query(
       `INSERT INTO reels (author_id, category, caption, video_data, mime_type,
                           size_bytes, duration_seconds, status, pending_reason)

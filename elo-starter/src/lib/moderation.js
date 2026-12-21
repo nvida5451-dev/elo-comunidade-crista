@@ -13,6 +13,10 @@
 // - Reprovar (ou excluir definitivo) um post denunciado tira a
 //   confiança e zera a contagem: volta aos 3 posts de aprovação.
 // - Rejeitar/excluir um post dos 3 primeiros só afeta aquele post.
+// - Conta ADMINISTRADORA já nasce confiável: publica direto, sem a
+//   regra dos 3, e denúncia em post dela segue o limiar de confiável
+//   (3). Isso vale no backend mesmo se as colunas de confiança
+//   estiverem zeradas, e reprovar denunciado não tira isso do admin.
 const pool = require("../db/pool");
 
 const TRUST_TARGET = 3;
@@ -24,12 +28,19 @@ const KINDS = {
   photo: { table: "photo_posts", reports: "photo_reports", fk: "photo_id", label: "Foto" }
 };
 
+function isTrusted(user) {
+  return !!user && (!!user.reels_trusted || !!user.is_admin);
+}
+
 function trustInfo(user) {
-  const approvals = Math.min(TRUST_TARGET, Number(user.reels_approval_count || 0));
+  const trusted = isTrusted(user);
+  const approvals = trusted
+    ? TRUST_TARGET
+    : Math.min(TRUST_TARGET, Number(user.reels_approval_count || 0));
   return {
-    trusted: !!user.reels_trusted,
+    trusted,
     approvals,
-    missing: user.reels_trusted ? 0 : TRUST_TARGET - approvals,
+    missing: trusted ? 0 : TRUST_TARGET - approvals,
     posting_blocked: !!user.posting_blocked
   };
 }
@@ -40,7 +51,7 @@ function reportThreshold(authorTrusted) {
 
 async function getTrust(userId) {
   const result = await pool.query(
-    "SELECT reels_trusted, reels_approval_count, posting_blocked FROM users WHERE id = $1",
+    "SELECT is_admin, reels_trusted, reels_approval_count, posting_blocked FROM users WHERE id = $1",
     [userId]);
   return result.rows[0] ? trustInfo(result.rows[0]) : null;
 }
@@ -54,7 +65,7 @@ async function reportPost(kind, id, reporterId, reason, details) {
   try {
     await client.query("BEGIN");
     const found = await client.query(
-      `SELECT p.author_id, u.reels_trusted
+      `SELECT p.author_id, u.reels_trusted, u.is_admin
        FROM ${cfg.table} p JOIN users u ON u.id = p.author_id
        WHERE p.id = $1 AND p.status = 'approved' FOR UPDATE OF p`, [id]);
     const post = found.rows[0];
@@ -76,7 +87,7 @@ async function reportPost(kind, id, reporterId, reason, details) {
       `SELECT COUNT(DISTINCT reporter_id)::int AS n FROM ${cfg.reports}
        WHERE ${cfg.fk} = $1 AND status = 'open'`, [id]);
     const reports = counted.rows[0].n;
-    const threshold = reportThreshold(post.reels_trusted);
+    const threshold = reportThreshold(isTrusted(post));
     let removed = false;
     if (reports >= threshold) {
       const upd = await client.query(
@@ -108,7 +119,7 @@ async function reviewPost(kind, id, action, adminId) {
     await client.query("BEGIN");
     const found = await client.query(
       `SELECT p.author_id, p.status, p.pending_reason,
-              u.reels_trusted, u.reels_approval_count, u.posting_blocked
+              u.is_admin, u.reels_trusted, u.reels_approval_count, u.posting_blocked
        FROM ${cfg.table} p JOIN users u ON u.id = p.author_id
        WHERE p.id = $1 FOR UPDATE OF p`, [id]);
     const post = found.rows[0];
@@ -143,7 +154,7 @@ async function reviewPost(kind, id, action, adminId) {
     }
 
     let trust = trustInfo(post);
-    if (action === "approve" && !wasReported && !post.reels_trusted) {
+    if (action === "approve" && !wasReported && !isTrusted(post)) {
       const approvals = Math.min(TRUST_TARGET, Number(post.reels_approval_count || 0) + 1);
       const trusted = approvals >= TRUST_TARGET;
       await client.query(
@@ -152,7 +163,7 @@ async function reviewPost(kind, id, action, adminId) {
       trust = { trusted, approvals, missing: trusted ? 0 : TRUST_TARGET - approvals,
                 posting_blocked: !!post.posting_blocked };
     }
-    if ((action === "reject" || action === "delete") && wasReported) {
+    if ((action === "reject" || action === "delete") && wasReported && !post.is_admin) {
       await client.query(
         "UPDATE users SET reels_trusted = FALSE, reels_approval_count = 0 WHERE id = $1",
         [post.author_id]);
@@ -169,4 +180,4 @@ async function reviewPost(kind, id, action, adminId) {
   }
 }
 
-module.exports = { TRUST_TARGET, REASONS, KINDS, trustInfo, reportThreshold, getTrust, reportPost, reviewPost };
+module.exports = { TRUST_TARGET, REASONS, KINDS, isTrusted, trustInfo, reportThreshold, getTrust, reportPost, reviewPost };

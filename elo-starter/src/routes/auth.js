@@ -45,8 +45,9 @@ function publicUser(row) {
     is_commercial: !!row.is_commercial,
     is_verified: !!row.is_verified,
     posting_blocked: !!row.posting_blocked,
-    trusted: !!row.reels_trusted,
-    approvals: Math.min(3, Number(row.reels_approval_count || 0))
+    // Admin já nasce confiável (publica foto/vídeo direto).
+    trusted: !!row.reels_trusted || !!row.is_admin,
+    approvals: row.is_admin ? 3 : Math.min(3, Number(row.reels_approval_count || 0))
   };
 }
 

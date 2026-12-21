@@ -229,3 +229,8 @@ dialog.modal::backdrop{background:#0b1a2b99}
 .photo-head .who{font-weight:700;color:var(--navy);text-decoration:none}
 .photo-img{display:block;width:100%;max-height:640px;object-fit:cover;border-radius:14px;background:#eef2f7}
 .photo-caption{margin:12px 2px 0;line-height:1.55;overflow-wrap:anywhere}
+
+/* Botão Moderação em Minha conta (só admin) — v0.4.12 */
+.moderation-entry{border:2px solid var(--gold)}
+.moderation-btn{display:inline-flex;align-items:center;gap:8px;font-size:16px;padding:13px 20px;text-decoration:none}
+.moderation-badge{margin-left:2px;min-width:22px;height:22px;font-size:13px}

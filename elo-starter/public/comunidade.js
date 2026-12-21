@@ -1631,6 +1631,22 @@
     });
   }
 
+  // Tela própria de moderação (só admin): mesma fila única foto+vídeo
+  // das abas Reels/Fotos, sem duplicar as ações.
+  function renderModeration() {
+    view.append(h("h1", { class: "view-title" }, "🛡️ Moderação"));
+    if (!me.is_admin) {
+      view.append(h("p", { class: "empty" },
+        "Esta tela é só para a conta administradora do ELO."));
+      return Promise.resolve();
+    }
+    view.append(h("p", { class: "muted", style: "margin:0 0 12px" },
+      "Foto e vídeo aguardando aprovação ficam aqui, na mesma fila. ",
+      "Aprove para devolver ao feed, exclua definitivamente ou bloqueie a conta de postar."));
+    view.append(moderationCard());
+    return Promise.resolve();
+  }
+
   function renderAccount() {
     var errBox = h("p", { class: "error-text", hidden: true });
     var f = {};
@@ -1760,7 +1776,27 @@
           "Aparece para a comunidade nas suas publicações, comentários e perfil."),
         h("div", { class: "profile-actions" }, changeBtn, removeBtn, fileInput)));
 
-    view.append(h("h1", { class: "view-title" }, "Minha conta"), photoCard, form,
+    // Botão de moderação: só para a conta administradora, com o
+    // número de itens pendentes (foto + vídeo) ao lado.
+    var moderationEntry = null;
+    if (me.is_admin) {
+      var pendingBadge = h("span", { class: "badge moderation-badge", hidden: true });
+      moderationEntry = h("section", { class: "card moderation-entry" },
+        h("h2", { style: "margin:0 0 4px;font:700 17px Manrope,sans-serif;color:#142a43" },
+          "🛡️ Moderação"),
+        h("p", { class: "muted", style: "margin:0 0 12px;font-size:14px;line-height:1.55" },
+          "Sua conta é a administradora do ELO. Aprove, exclua ou bloqueie fotos e vídeos na fila única."),
+        h("a", { class: "btn moderation-btn", href: "#/moderacao" },
+          "🛡️ Moderação", pendingBadge));
+      api("/admin/moderation/count").then(function (d) {
+        if (d.pending > 0) {
+          pendingBadge.textContent = d.pending;
+          pendingBadge.hidden = false;
+        }
+      }).catch(function () {});
+    }
+
+    view.append(h("h1", { class: "view-title" }, "Minha conta"), moderationEntry, photoCard, form,
       h("section", { class: "card danger-zone" }, h("h2", {}, "Excluir conta"),
         h("p", {}, "Você pode apagar sua conta e todos os seus dados a qualquer momento."), delBtn),
       h("p", { class: "muted", style: "font-size:13px;text-align:center" },
@@ -2061,7 +2097,7 @@
     var parts = window.location.hash.replace(/^#\/?/, "").split("/");
     var page = parts[0] || "home";
     if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
-    var tab = { home: "home", biblia: "biblia", grupos: "grupos", grupo: "grupos", pessoas: "pessoas", mensagens: "mensagens", perfil: "perfil", u: "perfil", conta: "perfil", apoie: "perfil", reels: "reels", fotos: "fotos", notificacoes: "home", post: "home" }[page] || "home";
+    var tab = { home: "home", biblia: "biblia", grupos: "grupos", grupo: "grupos", pessoas: "pessoas", mensagens: "mensagens", perfil: "perfil", u: "perfil", conta: "perfil", moderacao: "perfil", apoie: "perfil", reels: "reels", fotos: "fotos", notificacoes: "home", post: "home" }[page] || "home";
     if (page === "u" && decodeURIComponent(parts[1] || "") !== me.username) tab = "pessoas";
     document.querySelectorAll(".tabs a, .top-tabs a").forEach(function (a) {
       a.classList.toggle("active", a.dataset.tab === tab);
@@ -2085,6 +2121,7 @@
       case "perfil": window.location.replace("#/u/" + me.username); return;
       case "u": job = renderProfile(decodeURIComponent(parts[1] || "")); break;
       case "conta": job = renderAccount(); break;
+      case "moderacao": job = renderModeration(); break;
       case "apoie": job = renderApoie(); break;
       case "reels": job = renderReels(); break;
       case "fotos": job = renderPhotos(); break;

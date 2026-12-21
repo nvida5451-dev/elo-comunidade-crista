@@ -1,19 +1,19 @@
-ELO v0.4.11 — ícones gigantes de Bíblia/Grupos/Pessoas corrigidos
+ELO v0.4.12 — botão Moderação em Minha conta + sua conta vira admin
 
-O QUE ACONTECEU
-- O celular estava com o arquivo de estilos antigo guardado (cache)
-  junto com a tela nova. Sem a regra nova de tamanho, os ícones de
-  Bíblia, Grupos e Pessoas expandiram e cobriram a tela.
+POR QUE A MODERAÇÃO NÃO APARECIA
+- Nenhuma conta estava marcada como administradora. A fila de
+  moderação só aparece para admin, então ela não aparecia para
+  ninguém — nem para a sua conta "Vida Nova". Sua foto de teste
+  ficou pendente certinha; faltava você ter acesso à fila.
 
 O QUE MUDOU
-- Cada ícone do menu agora tem tamanho fixo de 22px direto na tela,
-  então fica pequeno mesmo se algum cache antigo aparecer.
-- Os arquivos de estilos e scripts ganharam versão no endereço e o
-  aplicativo passou a buscar sempre os mais novos primeiro. Isso
-  evita o problema voltar nas próximas atualizações.
-- Bíblia, Grupos e Pessoas continuam numa fileira discreta no topo;
-  embaixo continuam só 5 itens: Início, Reels, Fotos, Mensagens,
-  Perfil. Todo o resto igual.
+- Em Minha conta agora tem um botão grande "🛡️ Moderação", com o
+  número de itens pendentes (foto + vídeo) do lado. Ele só aparece
+  para a conta administradora e abre a fila única de moderação.
+- Sua conta de admin já nasce confiável: suas fotos (e vídeos, se a
+  conta for comercial/verificada) publicam direto, sem passar pela
+  regra dos 3 posts.
+- Todo o resto igual.
 
 PARA SUBIR (mesmo jeito de antes)
 1. Extraia este zip numa pasta vazia.
@@ -21,11 +21,31 @@ PARA SUBIR (mesmo jeito de antes)
    Add file > Upload files, arraste a pasta elo-starter INTEIRA.
 3. Clique em Commit changes e espere o deploy no Render.
 
+⭐ PASSO NOVO E OBRIGATÓRIO: VIRAR ADMINISTRADOR (ADMIN_EMAIL)
+Sem este passo, o botão Moderação continua sem aparecer.
+1. Abra o Render e entre no seu Web Service do ELO.
+2. No menu, clique em Environment.
+3. Clique em Add Environment Variable.
+4. No campo da chave (key), escreva: ADMIN_EMAIL
+5. No campo do valor (value), escreva o e-mail da sua conta
+   "Vida Nova" — o mesmo e-mail que você usa para entrar no ELO.
+   Cole o e-mail direto lá no Render; não mande por conversa.
+6. Salve (Save Changes). O Render faz um novo deploy sozinho.
+7. Espere o deploy terminar, entre no ELO com a conta Vida Nova,
+   abra Minha conta e toque no botão "🛡️ Moderação".
+8. Sua foto de teste vai estar na fila: toque em
+   "✅ Aprovar / devolver pro feed" para ela aparecer.
+
+BÔNUS: com o administrador criado, os grupos iniciais devem
+aparecer sozinhos na aba Grupos: Estudo da Bíblia, Pedidos de
+Oração, Jovens e Testemunhos.
+
 PARA CONFERIR NO CELULAR
-- Rodapé mostrando v0.4.11.
-- No topo: Bíblia, Grupos e Pessoas pequenos, numa fileira discreta,
-  sem cobrir o conteúdo em nenhuma tela.
-- Embaixo: 5 itens numa fileira só.
-- Se os ícones gigantes insistirem na primeira abertura, feche o
-  ELO por completo e abra de novo (o cache antigo sai na reabertura).
-  Se ainda assim continuar, limpe os dados do aplicativo/Chrome.
+- Rodapé mostrando v0.4.12.
+- Em Minha conta (conta Vida Nova): botão "🛡️ Moderação" com o
+  número de pendentes do lado.
+- Tocando nele, a fila abre com sua foto pendente.
+- Postando uma foto nova com a sua conta, ela publica direto,
+  sem ficar pendente.
+- Se algo antigo insistir na primeira abertura, feche o ELO por
+  completo e abra de novo (cache).
