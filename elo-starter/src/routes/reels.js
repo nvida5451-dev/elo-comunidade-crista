@@ -256,16 +256,35 @@ router.patch("/reels/:id", wrap(async (req, res) => {
 // Excluir o vídeo de verdade (autor ou admin).
 router.delete("/reels/:id", wrap(async (req, res) => {
   const id = parseId(req.params.id);
-  if (!id) return res.status(404).json({ error: "Vídeo não encontrado." });
-  const found = await pool.query("SELECT author_id FROM reels WHERE id = $1", [id]);
-  if (!found.rows[0]) return res.status(404).json({ error: "Vídeo não encontrado." });
-  if (String(found.rows[0].author_id) !== String(req.user.id) && !req.user.is_admin) {
-    return res.status(403).json({ error: "Você não pode apagar este vídeo." });
+  if (!id) return res.status(404).json({ error: "Esse vídeo já não existe mais." });
+  // Exclusão atômica (vídeo antigo ou novo, qualquer status): só o
+  // autor ou o admin apaga; comentários/curtidas/denúncias somem
+  // pela cascata do banco.
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("DELETE FROM saved_items WHERE kind = 'reel' AND target_id = $1", [id]);
+    await client.query("DELETE FROM shares WHERE kind = 'reel' AND target_id = $1", [id]);
+    const deleted = await client.query(
+      `DELETE FROM reels WHERE id = $1 AND (author_id = $2 OR $3::boolean)
+       RETURNING id`, [id, req.user.id, !!req.user.is_admin]);
+    if (!deleted.rows[0]) {
+      await client.query("ROLLBACK");
+      const found = await pool.query("SELECT author_id FROM reels WHERE id = $1", [id]);
+      if (!found.rows[0]) {
+        console.warn(`Excluir vídeo: id=${id} não existe (usuário ${req.user.id}).`);
+        return res.status(404).json({ error: "Esse vídeo já não existe mais. Atualize a tela para ver a lista certa." });
+      }
+      return res.status(403).json({ error: "Você só pode apagar os seus próprios vídeos." });
+    }
+    await client.query("COMMIT");
+    res.json({ ok: true });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
   }
-  await pool.query("DELETE FROM saved_items WHERE kind = 'reel' AND target_id = $1", [id]);
-  await pool.query("DELETE FROM shares WHERE kind = 'reel' AND target_id = $1", [id]);
-  await pool.query("DELETE FROM reels WHERE id = $1", [id]);
-  res.json({ ok: true });
 }));
 
 // ---------- Comentários em Reels (com resposta) ----------

@@ -8,7 +8,7 @@
 // - Sem internet, mostra um aviso simples em vez da tela de erro
 //   do navegador.
 
-const CACHE = "elo-estatico-v4";
+const CACHE = "elo-estatico-v5";
 const ESTATICOS = [
   "/styles.css",
   "/auth.css",

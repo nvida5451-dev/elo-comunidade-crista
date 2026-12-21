@@ -1,71 +1,45 @@
-ELO v0.5.0 — rede social completa (feed unificado, stories, salvar,
-compartilhar, capa, busca, silenciar e muito mais)
+ELO v0.5.1 — correção do Excluir e dos botões do post no celular
 
 O QUE MUDOU
-- Feed do Início agora mistura post de texto, foto e vídeo na ordem
-  do tempo, carregando mais ao rolar, sem repetir post.
-- Curtir, comentar e RESPONDER comentário em texto, foto e vídeo.
-- Compartilhar post no feed, copiar link ou compartilhar no celular.
-- Salvar post (🔖) e ver depois em Minha conta → Ver posts salvos.
-- Editar e EXCLUIR o próprio post (texto, foto e reel), com
-  confirmação. Excluir apaga de vez: feed, perfil, aba, arquivo,
-  comentários e curtidas. Admin exclui qualquer post.
-- Stories de foto/vídeo no topo do Início, somem em 24 horas.
-  Só conta confiável ou administradora publica story (story não
-  espera aprovação, porque expiraria). Denúncia tira do ar na hora.
-- Foto de capa no perfil (Minha conta → Foto de capa).
-- Buscar pessoas E posts no 🔎 do topo.
-- Silenciar pessoa no perfil dela (some do seu feed, sem bloquear).
-  Lista em Minha conta, para dessilenciar.
-- Mensagem direta liberada entre usuários (não precisa mais se
-  seguir mutuamente). Bloquear continua impedindo mensagem, e a
-  videochamada continua só com follow mútuo.
-- Notificações novas: curtida, resposta a comentário,
-  compartilhamento, aprovação e recusa de post.
-- Moderação: recusar agora pede o MOTIVO, e o autor vê o motivo.
-  A fila inclui post de texto, foto e vídeo na mesma tela.
-- Trocar senha em Minha conta.
-- Vídeo com som e botão de tela cheia.
-
-REGRA DE MODERAÇÃO (igual, agora também para texto)
-- Conta nova: os 3 primeiros posts (texto + foto + vídeo somados)
-  ficam pendentes. Depois de 3 aprovados, vira confiável e publica
-  direto. Admin e confiável publicam direto, sem fila.
-- Denúncia: post de não confiável sai do feed com 1 denúncia; de
-  confiável, com 3 de pessoas diferentes. Vai para a sua fila, sem
-  apagar. Recusar/excluir denunciado tira a confiança.
-- Botão Moderação em Minha conta, só para você (admin via
-  ADMIN_EMAIL no Render), com o número de pendentes.
-
-DADOS EXISTENTES
-- A atualização do banco (migração 008) é só aditiva: nenhum
-  usuário, post, foto ou vídeo existente é apagado. Posts de texto
-  que já estavam no ar continuam aprovados.
+- Excluir foto e vídeo antigos (postados antes da v0.5.0) e novos
+  funcionando de verdade: apaga do feed, do perfil, de Fotos/Reels
+  e junto vão arquivo, comentários, curtidas, salvos e
+  compartilhamentos. Vale para o autor e para você, admin, em
+  post de outra pessoa também.
+- Toque duplo no Excluir não dispara duas vezes.
+- Se o post já não existir (lista velha na tela), o app avisa com
+  clareza e atualiza a lista, em vez de deixar o post fantasma.
+- Botões embaixo do post agora cabem na largura do celular, sem
+  cortar e sem precisar arrastar para o lado: ficam só curtir/
+  Amém, comentar, compartilhar e salvar (ícones).
+- Editar, Excluir e Denunciar foram para o menu de três
+  pontinhos (⋯) no canto do post, igual ao Instagram.
+- Denunciar NÃO aparece mais no seu próprio post, só no post dos
+  outros. Editar só no seu; Excluir no seu e, para você admin,
+  também no dos outros.
+- O menu ⋯ fecha ao tocar fora e abre para cima quando o post
+  está perto do fim da tela, para não ficar atrás da barra de
+  baixo. Vale para texto, foto e vídeo, no feed, perfil, Fotos,
+  Reels e Salvos.
 
 COMO SUBIR
 1. Extraia o zip e arraste a pasta elo-starter INTEIRA no
    Add file → Upload files do GitHub. Clique em Commit changes.
-2. Espere o deploy do Render (a migração roda sozinha na subida).
-3. Confira o rodapé: v0.5.0. Se aparecer versão antiga, feche o
+2. Espere o deploy do Render terminar por completo antes de
+   testar (testar no meio do deploy mistura versão nova com
+   antiga e pode dar erro estranho).
+3. Confira o rodapé: v0.5.1. Se aparecer versão antiga, feche o
    ELO por completo e reabra (cache).
+4. Garanta que ADMIN_EMAIL continua definido no Render com o
+   e-mail da sua conta Vida Nova.
 
 COMO TESTAR NO CELULAR
-1. Início: anel de stories no topo; toque no + para postar o seu
-   (sua conta admin é confiável, publica direto).
-2. Role o feed: texto, foto e vídeo misturados, carregando mais.
-3. Num post: curta, comente, responda um comentário, salve 🔖,
-   compartilhe ↗ e veja em Minha conta → Ver posts salvos.
-4. Edite e exclua um post seu de teste.
-5. 🔎 Buscar: procure uma pessoa e uma palavra de um post.
-6. Perfil de alguém: foto de capa, Mensagem, Silenciar.
-7. Minha conta: capa, trocar senha, botão Moderação com pendentes.
-8. Com uma conta nova de teste: poste texto e foto (ficam
-   pendentes), aprove na sua Moderação e veja a notificação de
-   aprovação na conta nova. Recuse um com motivo e confira o aviso.
-
-LIMITES CONHECIDOS
-- Fotos, vídeos e stories ficam guardados no banco PostgreSQL
-  (plano gratuito): funciona para começar, mas acompanhe o espaço.
-- Story só para conta confiável/admin (decisão para não expirar
-  na fila de aprovação).
-- Reels continuam só para conta comercial/verificada, até 60s.
+1. Aba Fotos → Minhas fotos: toque em Excluir na MESMA foto
+   antiga que não apagou, confirme. Ela tem que sumir na hora.
+2. Confira que ela sumiu também do Início e do seu perfil.
+3. Num post seu, toque nos três pontinhos (⋯) no canto: tem
+   Editar e Excluir, e NÃO tem Denunciar.
+4. Num post de outra pessoa, toque nos ⋯: tem Denunciar e
+   Excluir (você é admin), sem Editar.
+5. Role o feed: os botões embaixo dos posts cabem na tela, sem
+   corte do lado direito.

@@ -265,3 +265,31 @@ dialog.modal::backdrop{background:#0b1a2b99}
 .story-nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(0,0,0,.35);border:0;color:#fff;font-size:34px;width:44px;height:72px;border-radius:10px;cursor:pointer}
 .story-nav.prev{left:6px}.story-nav.next{right:6px}
 .story-actions{display:flex;justify-content:center;gap:10px;padding:10px 12px calc(16px + env(safe-area-inset-bottom,0px))}
+
+/* v0.5.1 — ações do post cabendo no celular + menu de três pontinhos.
+   Editar/Excluir/Denunciar saíram da fileira de baixo e foram para o
+   menu ⋯ no canto do post (estilo Instagram); embaixo ficam só
+   curtir/amém, comentar, compartilhar e salvar, sem corte nem
+   rolagem para o lado. */
+.post,.photo-post{position:relative}
+.post-meta,.photo-meta{flex:1;min-width:0}
+.post-actions{flex-wrap:nowrap;overflow:hidden;max-width:100%}
+.act{min-width:44px;min-height:44px;height:auto;padding:8px 10px;white-space:nowrap;flex:0 1 auto}
+.act.push{margin-left:auto}
+.post-menu-wrap{position:relative;flex:none;margin-left:auto;z-index:30}
+.menu-dots{width:44px;height:44px;border:0;background:transparent;border-radius:50%;color:#657487;font-size:24px;line-height:1;cursor:pointer;display:grid;place-items:center}
+.menu-dots:hover{background:#142a430d;color:var(--navy)}
+.menu-dots:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+.post-menu{position:absolute;top:calc(100% + 4px);right:0;z-index:40;min-width:220px;max-width:min(260px,86vw);background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 38px rgba(20,42,67,.22);padding:6px}
+.post-menu[hidden]{display:none}
+.post-menu.up{top:auto;bottom:calc(100% + 4px)}
+.post-menu-item{display:flex;align-items:center;width:100%;min-height:48px;padding:10px 14px;border:0;background:transparent;border-radius:10px;color:var(--navy);font:600 15px "DM Sans",sans-serif;text-align:left;cursor:pointer}
+.post-menu-item:hover{background:#142a430d}
+.post-menu-item.danger{color:#b3372f}
+.post-menu-wrap.overlay{position:absolute;top:10px;right:10px;margin:0}
+.post-menu-wrap.overlay .menu-dots{background:rgba(0,0,0,.45);color:#fff}
+.reel-actions .act.push{margin-left:0}
+@media (max-width:420px){
+  .act{padding:8px 7px;font-size:13.5px}
+  .post-actions{gap:0}
+}

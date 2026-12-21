@@ -344,23 +344,26 @@
   }
 
   function saveShareButtons(kind, item) {
-    var saveBtn = h("button", { class: "act" + (item.saved ? " on" : ""), type: "button" },
-      item.saved ? "🔖 Salvo" : "🔖 Salvar");
+    var saveBtn = h("button", { class: "act push" + (item.saved ? " on" : ""), type: "button",
+      "aria-label": item.saved ? "Remover dos salvos" : "Salvar post",
+      title: item.saved ? "Salvo" : "Salvar" }, "🔖");
     saveBtn.addEventListener("click", function () {
       saveBtn.disabled = true;
       api("/items/" + kind + "/" + item.id + "/save", { method: "POST", body: {} })
         .then(function (d) {
           item.saved = d.saved;
-          saveBtn.textContent = d.saved ? "🔖 Salvo" : "🔖 Salvar";
+          saveBtn.setAttribute("aria-label", d.saved ? "Remover dos salvos" : "Salvar post");
+          saveBtn.title = d.saved ? "Salvo" : "Salvar";
           saveBtn.classList.toggle("on", d.saved);
           toast(d.saved ? "Post salvo. Veja em Minha conta → Salvos. 🔖" : "Post removido dos salvos.");
         }).catch(function (e) { toast(e.message); })
         .then(function () { saveBtn.disabled = false; });
     });
-    var shareBtn = h("button", { class: "act", type: "button" },
-      "↗ Compartilhar" + (item.share_count ? " " + item.share_count : ""));
+    var shareBtn = h("button", { class: "act", type: "button",
+      "aria-label": "Compartilhar", title: "Compartilhar" },
+      "↗" + (item.share_count ? " " + item.share_count : ""));
     shareBtn.addEventListener("click", function () { shareDialog(kind, item); });
-    return [saveBtn, shareBtn];
+    return [shareBtn, saveBtn];
   }
 
   function editItemDialog(kind, item, onDone) {
@@ -388,15 +391,95 @@
     });
   }
 
-  function deleteItem(kind, item, card) {
+  function deleteItem(kind, item, card, btn) {
+    if (item._deleting) return; // toque duplo não dispara duas exclusões
     if (!window.confirm("Excluir este post de vez? Ele some do feed, do perfil e da aba dele, " +
       "junto com comentários e curtidas. Não dá para desfazer.")) return;
+    item._deleting = true;
+    if (btn) btn.disabled = true;
     var path = kind === "post" ? "/posts/" + item.id
       : kind === "photo" ? "/photos/" + item.id : "/reels/" + item.id;
     api(path, { method: "DELETE" }).then(function () {
       toast("Post excluído.");
       if (card) card.remove(); else route();
-    }).catch(function (e) { toast(e.message); });
+    }).catch(function (e) {
+      item._deleting = false;
+      if (btn) btn.disabled = false;
+      if (e.status === 404) {
+        // Lista desatualizada (post já excluído ou deploy trocando):
+        // avisa com clareza e recarrega a tela em vez de deixar o
+        // post fantasma na tela.
+        toast("Esse post já não existe mais. Atualizei a lista para você.");
+        route();
+      } else {
+        toast(e.message || "Não foi possível excluir agora. Tente de novo.");
+      }
+    });
+  }
+
+  // Menu de três pontinhos (⋯) no canto do post, estilo Instagram:
+  // Editar/Excluir só no próprio post (admin também exclui o dos
+  // outros) e Denunciar só no post dos outros. Assim a fileira de
+  // ações embaixo cabe na largura do celular.
+  var openMenu = null;
+  function closePostMenu() {
+    if (openMenu) { openMenu.hidden = true; openMenu = null; }
+  }
+  document.addEventListener("click", closePostMenu);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closePostMenu();
+  });
+
+  function postMenu(kind, item, card, opts) {
+    opts = opts || {};
+    var items = [];
+    (opts.extra || []).forEach(function (x) { items.push(x); });
+    if (opts.isAuthor) {
+      items.push({ label: "✏️ Editar", run: function () {
+        editItemDialog(kind, item, function () { route(); });
+      } });
+    }
+    if (opts.isAuthor || opts.canDelete) {
+      items.push({ label: "🗑️ Excluir", danger: true, run: function () {
+        deleteItem(kind, item, card);
+      } });
+    }
+    if (!opts.isAuthor) {
+      items.push({ label: "🚩 Denunciar", run: function () {
+        if (opts.onReport) opts.onReport();
+        else reportItemDialog(kind, item.id, function () { if (card) card.remove(); });
+      } });
+    }
+    if (!items.length) return null;
+    var menu = h("div", { class: "post-menu", role: "menu", hidden: true });
+    items.forEach(function (x) {
+      var b = h("button", { type: "button", role: "menuitem",
+        class: "post-menu-item" + (x.danger ? " danger" : "") }, x.label);
+      b.addEventListener("click", function (e) {
+        e.stopPropagation();
+        closePostMenu();
+        x.run();
+      });
+      menu.append(b);
+    });
+    var btn = h("button", { class: "menu-dots", type: "button",
+      "aria-label": "Mais opções do post", "aria-haspopup": "menu",
+      "aria-expanded": "false", title: "Mais opções" }, "⋯");
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var wasOpen = openMenu === menu && !menu.hidden;
+      closePostMenu();
+      if (wasOpen) { btn.setAttribute("aria-expanded", "false"); return; }
+      menu.hidden = false;
+      openMenu = menu;
+      btn.setAttribute("aria-expanded", "true");
+      // Se o post está perto do fim da tela, o menu abre para cima
+      // para não ficar atrás da barra de baixo.
+      var rect = btn.getBoundingClientRect();
+      var menuH = menu.offsetHeight || 160;
+      menu.classList.toggle("up", rect.bottom + menuH > window.innerHeight - 76);
+    });
+    return h("div", { class: "post-menu-wrap" + (opts.overlay ? " overlay" : "") }, btn, menu);
   }
 
   function statusBanner(item) {
@@ -419,9 +502,21 @@
 
     var sub = h("span", { class: "post-sub" }, "@" + p.author_username + " · " + timeAgo(p.created_at),
       p.group_id ? h("a", { class: "tag", href: "#/grupo/" + p.group_id }, p.group_name) : null);
+    var extraItems = [];
+    if (p.is_author && p.category === "oracao") {
+      extraItems.push({ label: p.prayer_answered ? "Desmarcar pedido respondido" : "🙌 Pedido respondido",
+        run: function () {
+          api("/posts/" + p.id + "/answered", { method: "POST" }).then(function (d) {
+            p.prayer_answered = d.prayer_answered;
+            toast(d.prayer_answered ? "Glória a Deus! Quem orou com você foi avisado. 🙌" : "Pedido reaberto.");
+            card.replaceWith(postCard(p));
+          }).catch(function (e) { toast(e.message); });
+        } });
+    }
     card.append(h("div", { class: "post-head" },
       avatar(p.author_name, p.author_username, null, p.author_has_avatar),
-      h("div", { class: "post-meta" }, h("a", { class: "post-author", href: "#/u/" + p.author_username }, p.author_name), sub)));
+      h("div", { class: "post-meta" }, h("a", { class: "post-author", href: "#/u/" + p.author_username }, p.author_name), sub),
+      postMenu("post", p, card, { isAuthor: p.is_author, canDelete: p.can_delete, extra: extraItems })));
     var tags = h("div", { class: "post-tags" },
       h("span", { class: "tag cat" }, CATEGORIES[p.category] || CATEGORIES.reflexao),
       p.bible_reference ? h("span", { class: "tag" }, "📖 " + p.bible_reference) : null,
@@ -445,7 +540,8 @@
 
     var commentCount = h("b", {}, p.comment_count);
     var commentsEl = null;
-    var commentBtn = h("button", { class: "act", type: "button", "aria-expanded": "false" }, "💬 Comentar ", commentCount);
+    var commentBtn = h("button", { class: "act", type: "button", "aria-expanded": "false",
+      "aria-label": "Comentar", title: "Comentar" }, "💬 ", commentCount);
     commentBtn.addEventListener("click", function () {
       if (commentsEl) {
         commentsEl.remove(); commentsEl = null; commentBtn.setAttribute("aria-expanded", "false"); return;
@@ -458,34 +554,6 @@
 
     var actions = h("div", { class: "post-actions" }, amenBtn, commentBtn);
     saveShareButtons("post", p).forEach(function (b) { actions.append(b); });
-    if (p.is_author && p.category === "oracao") {
-      var answeredBtn = h("button", { class: "act", type: "button" },
-        p.prayer_answered ? "Desmarcar respondido" : "🙌 Pedido respondido");
-      answeredBtn.addEventListener("click", function () {
-        answeredBtn.disabled = true;
-        api("/posts/" + p.id + "/answered", { method: "POST" }).then(function (d) {
-          p.prayer_answered = d.prayer_answered;
-          toast(d.prayer_answered ? "Glória a Deus! Quem orou com você foi avisado. 🙌" : "Pedido reaberto.");
-          card.replaceWith(postCard(p));
-        }).catch(function (e) { toast(e.message); answeredBtn.disabled = false; });
-      });
-      actions.append(answeredBtn);
-    }
-    if (p.is_author) {
-      actions.append(h("button", { class: "act push", type: "button", onclick: function () {
-        editItemDialog("post", p, function () { route(); });
-      } }, "✏️ Editar"));
-    }
-    if (p.can_delete) {
-      actions.append(h("button", { class: "act" + (p.is_author ? "" : " push"), type: "button", onclick: function () {
-        deleteItem("post", p, card);
-      } }, "🗑️ Excluir"));
-    }
-    if (!p.is_author) {
-      actions.append(h("button", { class: "act" + (p.can_delete || p.is_author ? "" : " push"), type: "button", onclick: function () {
-        reportItemDialog("post", p.id, function () { card.remove(); });
-      } }, "Denunciar"));
-    }
     card.append(actions);
     return card;
   }
@@ -582,7 +650,8 @@
     var countEl = h("b", {}, p.comments || 0);
     var commentsWrap = h("div", {});
     var commentsOpen = false;
-    var commentBtn = h("button", { class: "act", type: "button" }, "💬 Comentar ", countEl);
+    var commentBtn = h("button", { class: "act", type: "button",
+      "aria-label": "Comentar", title: "Comentar" }, "💬 ", countEl);
     var card = h("article", { class: "card photo-post" });
     commentBtn.addEventListener("click", function () {
       commentsOpen = !commentsOpen;
@@ -591,29 +660,15 @@
     });
     var actions = h("div", { class: "post-actions" }, likeBtn, commentBtn);
     saveShareButtons("photo", p).forEach(function (b) { actions.append(b); });
-    if (p.mine) {
-      actions.append(h("button", { class: "act push", type: "button", onclick: function () {
-        editItemDialog("photo", p, function () { route(); });
-      } }, "✏️ Editar"));
-    }
-    if (p.mine || me.is_admin) {
-      actions.append(h("button", { class: "act" + (p.mine ? "" : " push"), type: "button", onclick: function () {
-        deleteItem("photo", p, card);
-      } }, "🗑️ Excluir"));
-    }
-    if (!p.mine) {
-      actions.append(h("button", { class: "act push", type: "button", onclick: function () {
-        reportItemDialog("photo", p.id, function () { card.remove(); });
-      } }, "Denunciar"));
-    }
     card.append(
       h("div", { class: "photo-head" },
         avatar(p.author_name, p.author_username, null, p.author_has_avatar),
-        h("div", {},
+        h("div", { class: "photo-meta" },
           h("a", { class: "who", href: "#/u/" + p.author_username },
             p.author_name + (p.author_is_verified ? " ✔️" : "")),
           h("span", { class: "muted", style: "display:block;font-size:12.5px" },
-            "@" + p.author_username + " · " + timeAgo(p.created_at)))),
+            "@" + p.author_username + " · " + timeAgo(p.created_at))),
+        postMenu("photo", p, card, { isAuthor: p.mine, canDelete: me.is_admin })),
       statusBanner(p),
       h("img", { class: "photo-img", src: "/api/photos/" + p.id + "/image",
                  alt: p.caption || "Foto da comunidade", loading: "lazy" }),
@@ -639,14 +694,16 @@
     var countEl = h("b", {}, r.comments || 0);
     var commentsWrap = h("div", {});
     var commentsOpen = false;
-    var commentBtn = h("button", { class: "act", type: "button" }, "💬 Comentar ", countEl);
+    var commentBtn = h("button", { class: "act", type: "button",
+      "aria-label": "Comentar", title: "Comentar" }, "💬 ", countEl);
     var card = h("article", { class: "card photo-post" });
     commentBtn.addEventListener("click", function () {
       commentsOpen = !commentsOpen;
       commentsWrap.replaceChildren();
       if (commentsOpen) commentsWrap.append(genericComments("reel", r.id, countEl));
     });
-    var fullBtn = h("button", { class: "act", type: "button" }, "⛶ Tela cheia");
+    var fullBtn = h("button", { class: "act", type: "button",
+      "aria-label": "Tela cheia", title: "Tela cheia" }, "⛶");
     fullBtn.addEventListener("click", function () {
       if (video.requestFullscreen) video.requestFullscreen().catch(function () {});
       else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
@@ -654,29 +711,15 @@
     });
     var actions = h("div", { class: "post-actions" }, likeBtn, commentBtn, fullBtn);
     saveShareButtons("reel", r).forEach(function (b) { actions.append(b); });
-    if (r.mine) {
-      actions.append(h("button", { class: "act push", type: "button", onclick: function () {
-        editItemDialog("reel", r, function () { route(); });
-      } }, "✏️ Editar"));
-    }
-    if (r.mine || me.is_admin) {
-      actions.append(h("button", { class: "act" + (r.mine ? "" : " push"), type: "button", onclick: function () {
-        deleteItem("reel", r, card);
-      } }, "🗑️ Excluir"));
-    }
-    if (!r.mine) {
-      actions.append(h("button", { class: "act push", type: "button", onclick: function () {
-        reportItemDialog("reel", r.id, function () { card.remove(); });
-      } }, "Denunciar"));
-    }
     card.append(
       h("div", { class: "photo-head" },
         avatar(r.author_name, r.author_username, null, r.author_has_avatar),
-        h("div", {},
+        h("div", { class: "photo-meta" },
           h("a", { class: "who", href: "#/u/" + r.author_username },
             r.author_name + (r.author_is_verified ? " ✔️" : "")),
           h("span", { class: "muted", style: "display:block;font-size:12.5px" },
-            "@" + r.author_username + " · 🎬 Reel · " + timeAgo(r.created_at)))),
+            "@" + r.author_username + " · 🎬 Reel · " + timeAgo(r.created_at))),
+        postMenu("reel", r, card, { isAuthor: r.mine, canDelete: me.is_admin })),
       statusBanner(r), video,
       r.caption ? h("p", { class: "photo-caption" },
         h("b", {}, "@" + r.author_username + " "), r.caption) : null,
@@ -1670,16 +1713,9 @@
                     h("button", { class: "btn ghost", type: "button", onclick: close }, "Fechar")));
               });
             } }, "💬 " + (r.comments || 0)),
-            saveShareButtons("reel", r).map(function (b) { b.classList.add("reel-act"); return b; }),
-            r.mine ? h("button", { class: "reel-act", type: "button", onclick: function () {
-              editItemDialog("reel", r, function () { route(); });
-            } }, "✏️ Editar") : null,
-            (r.mine || me.is_admin) ? h("button", { class: "reel-act", type: "button", onclick: function () {
-              deleteItem("reel", r, card);
-            } }, "🗑️ Excluir") : null,
-            r.mine ? null : h("button", { class: "reel-act", type: "button", onclick: function () {
-              reelReportDialog(r, function () { card.remove(); });
-            } }, "Denunciar"))));
+            saveShareButtons("reel", r).map(function (b) { b.classList.add("reel-act"); return b; }))),
+        postMenu("reel", r, card, { isAuthor: r.mine, canDelete: me.is_admin, overlay: true,
+          onReport: function () { reelReportDialog(r, function () { card.remove(); }); } }));
       video.addEventListener("click", function () {
         if (video.paused) video.play().catch(function () {});
         else video.pause();
@@ -1754,7 +1790,7 @@
                 editItemDialog("reel", r, function () { route(); });
               } }, "✏️ Editar"),
               h("button", { class: "btn danger", type: "button", onclick: function (e) {
-                deleteItem("reel", r, e.target.closest("section"));
+                deleteItem("reel", r, e.target.closest("section"), e.currentTarget);
               } }, "🗑️ Excluir"))));
         });
       }).catch(function () {});
@@ -2139,7 +2175,7 @@
                   editItemDialog("photo", p, function () { route(); });
                 } }, "✏️ Editar"),
                 h("button", { class: "btn danger", type: "button", onclick: function (e) {
-                  deleteItem("photo", p, e.target.closest("section"));
+                  deleteItem("photo", p, e.target.closest("section"), e.currentTarget);
                 } }, "🗑️ Excluir"))));
           });
         }).catch(function () {});

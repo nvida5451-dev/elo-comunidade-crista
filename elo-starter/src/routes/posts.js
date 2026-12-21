@@ -216,10 +216,20 @@ router.delete("/posts/:id", wrap(async (req, res) => {
   if (!post) return res.status(404).json({ error: "Publicação não encontrada." });
   const canDelete = String(post.author_id) === String(req.user.id)
     || req.user.is_admin || post.group_mod;
-  if (!canDelete) return res.status(403).json({ error: "Você não pode apagar esta publicação." });
-  await pool.query("DELETE FROM saved_items WHERE kind = 'post' AND target_id = $1", [id]);
-  await pool.query("DELETE FROM shares WHERE kind = 'post' AND target_id = $1", [id]);
-  await pool.query("DELETE FROM posts WHERE id = $1", [id]);
+  if (!canDelete) return res.status(403).json({ error: "Você só pode apagar as suas próprias publicações." });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("DELETE FROM saved_items WHERE kind = 'post' AND target_id = $1", [id]);
+    await client.query("DELETE FROM shares WHERE kind = 'post' AND target_id = $1", [id]);
+    await client.query("DELETE FROM posts WHERE id = $1", [id]);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
   res.json({ ok: true });
 }));
 

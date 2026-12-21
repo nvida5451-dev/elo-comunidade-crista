@@ -318,16 +318,35 @@ router.patch("/photos/:id", wrap(async (req, res) => {
 // compartilhamentos junto.
 router.delete("/photos/:id", wrap(async (req, res) => {
   const id = parseId(req.params.id);
-  if (!id) return res.status(404).json({ error: "Foto não encontrada." });
-  const found = await pool.query("SELECT author_id FROM photo_posts WHERE id = $1", [id]);
-  if (!found.rows[0]) return res.status(404).json({ error: "Foto não encontrada." });
-  if (String(found.rows[0].author_id) !== String(req.user.id) && !req.user.is_admin) {
-    return res.status(403).json({ error: "Você não pode apagar esta foto." });
+  if (!id) return res.status(404).json({ error: "Essa foto já não existe mais." });
+  // Exclusão atômica (vale para foto antiga ou nova, qualquer status):
+  // só apaga se for do autor ou se quem pede é admin. Arquivo,
+  // comentários, curtidas e denúncias somem pela cascata do banco.
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("DELETE FROM saved_items WHERE kind = 'photo' AND target_id = $1", [id]);
+    await client.query("DELETE FROM shares WHERE kind = 'photo' AND target_id = $1", [id]);
+    const deleted = await client.query(
+      `DELETE FROM photo_posts WHERE id = $1 AND (author_id = $2 OR $3::boolean)
+       RETURNING id`, [id, req.user.id, !!req.user.is_admin]);
+    if (!deleted.rows[0]) {
+      await client.query("ROLLBACK");
+      const found = await pool.query("SELECT author_id FROM photo_posts WHERE id = $1", [id]);
+      if (!found.rows[0]) {
+        console.warn(`Excluir foto: id=${id} não existe (usuário ${req.user.id}).`);
+        return res.status(404).json({ error: "Essa foto já não existe mais. Atualize a tela para ver a lista certa." });
+      }
+      return res.status(403).json({ error: "Você só pode apagar as suas próprias fotos." });
+    }
+    await client.query("COMMIT");
+    res.json({ ok: true });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
   }
-  await pool.query("DELETE FROM saved_items WHERE kind = 'photo' AND target_id = $1", [id]);
-  await pool.query("DELETE FROM shares WHERE kind = 'photo' AND target_id = $1", [id]);
-  await pool.query("DELETE FROM photo_posts WHERE id = $1", [id]);
-  res.json({ ok: true });
 }));
 
 // Denunciar foto: limiar depende da confiança da conta (1 ou 3).
