@@ -84,3 +84,7 @@ fieldset.optional legend{padding:0 10px 0 0;font:700 14px Manrope,sans-serif;col
 .legal a{color:var(--navy);font-weight:600;border-bottom:1.5px solid var(--gold)}
 .legal code{background:#eef1f5;padding:1px 6px;border-radius:5px;font-size:.9em}
 footer a{border-bottom:1px solid #c9d1db}
+
+/* v0.5.2: cabeçalho cabendo no celular (Sair inteiro e tocável). */
+.app-top-inner{min-width:0}.app-user{min-width:0}
+@media (max-width:460px){.app-top-inner{padding:0 12px;gap:8px}.app-user{gap:4px}}

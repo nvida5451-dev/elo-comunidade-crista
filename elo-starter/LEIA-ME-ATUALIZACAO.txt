@@ -1,45 +1,57 @@
-ELO v0.5.1 — correção do Excluir e dos botões do post no celular
+ELO v0.5.2 — tela sem arrastar pro lado, moderação no lugar certo,
+Reels para admin/confiável e visualizações dos posts
 
 O QUE MUDOU
-- Excluir foto e vídeo antigos (postados antes da v0.5.0) e novos
-  funcionando de verdade: apaga do feed, do perfil, de Fotos/Reels
-  e junto vão arquivo, comentários, curtidas, salvos e
-  compartilhamentos. Vale para o autor e para você, admin, em
-  post de outra pessoa também.
-- Toque duplo no Excluir não dispara duas vezes.
-- Se o post já não existir (lista velha na tela), o app avisa com
-  clareza e atualiza a lista, em vez de deixar o post fantasma.
-- Botões embaixo do post agora cabem na largura do celular, sem
-  cortar e sem precisar arrastar para o lado: ficam só curtir/
-  Amém, comentar, compartilhar e salvar (ícones).
-- Editar, Excluir e Denunciar foram para o menu de três
-  pontinhos (⋯) no canto do post, igual ao Instagram.
-- Denunciar NÃO aparece mais no seu próprio post, só no post dos
-  outros. Editar só no seu; Excluir no seu e, para você admin,
-  também no dos outros.
-- O menu ⋯ fecha ao tocar fora e abre para cima quando o post
-  está perto do fim da tela, para não ficar atrás da barra de
-  baixo. Vale para texto, foto e vídeo, no feed, perfil, Fotos,
-  Reels e Salvos.
+1. Sem rolagem horizontal em nenhuma tela:
+   - Botão Sair inteiro no topo (cabeçalho mais compacto).
+   - Perfil inteiro no menu de baixo (as 5 colunas agora dividem
+     a largura por igual; "Mensagens" não empurra mais o Perfil).
+   - Opção Bloquear inteira nas contas da moderação (a linha
+     quebra em duas quando precisa).
+   - Nada passa da largura da tela, em nenhuma tela do app.
+2. Moderação só na tela de Moderação: o painel saiu de dentro das
+   abas Fotos e Reels. Fotos e Reels são só para ver e postar.
+   A fila continua em Minha conta -> botão Moderação (só admin).
+3. Reels: sua conta admin/confiável também posta Reels agora,
+   publicando direto. Conta comercial ou verificada continua
+   postando (seguindo a regra dos 3 primeiros posts). Conta
+   comum continua só assistindo. Limite de 60 segundos igual.
+4. Visualizações (views) das postagens, com olhinho 👁:
+   - Cada post de texto, foto e vídeo conta quantas pessoas
+     viram. Conta pessoa única: a mesma pessoa vendo 10 vezes
+     conta 1, e a sua própria view no seu post não conta.
+   - Conta quando o post aparece na tela da pessoa (metade dele
+     visível por um instante). Só de rolar rápido por cima, sem
+     parar, não conta.
+   - O número com 👁 aparece no post só para quem postou e para
+     você, admin. Os outros usuários não veem (nem escondido).
+   - No seu perfil e em Minha conta aparece o total de views
+     dos seus posts. Na Moderação, cada post da fila mostra as
+     views dele e o total da conta, e a lista de contas mostra
+     o total de cada uma.
 
 COMO SUBIR
 1. Extraia o zip e arraste a pasta elo-starter INTEIRA no
-   Add file → Upload files do GitHub. Clique em Commit changes.
+   Add file -> Upload files do GitHub. Clique em Commit changes.
 2. Espere o deploy do Render terminar por completo antes de
-   testar (testar no meio do deploy mistura versão nova com
-   antiga e pode dar erro estranho).
-3. Confira o rodapé: v0.5.1. Se aparecer versão antiga, feche o
+   testar (a atualização do banco, migração 009, roda sozinha
+   e não apaga usuário nem post nenhum).
+3. Confira o rodapé: v0.5.2. Se aparecer versão antiga, feche o
    ELO por completo e reabra (cache).
 4. Garanta que ADMIN_EMAIL continua definido no Render com o
    e-mail da sua conta Vida Nova.
 
 COMO TESTAR NO CELULAR
-1. Aba Fotos → Minhas fotos: toque em Excluir na MESMA foto
-   antiga que não apagou, confirme. Ela tem que sumir na hora.
-2. Confira que ela sumiu também do Início e do seu perfil.
-3. Num post seu, toque nos três pontinhos (⋯) no canto: tem
-   Editar e Excluir, e NÃO tem Denunciar.
-4. Num post de outra pessoa, toque nos ⋯: tem Denunciar e
-   Excluir (você é admin), sem Editar.
-5. Role o feed: os botões embaixo dos posts cabem na tela, sem
-   corte do lado direito.
+1. Arraste a tela para o lado em várias telas (Início, Fotos,
+   Reels, Mensagens, Perfil, Bíblia, Grupos, Pessoas,
+   Moderação): nada pode arrastar nem ficar cortado. Confira
+   Sair no topo, Perfil no menu de baixo e Bloquear nas contas
+   da moderação, tudo inteiro.
+2. Abra Fotos e Reels: não pode ter painel de Moderação dentro
+   delas. A moderação continua em Minha conta -> Moderação.
+3. Na aba Reels, poste um vídeo com a sua conta: tem que
+   publicar direto, sem passar pela fila.
+4. Peça para outra conta abrir o feed e parar no seu post por
+   alguns segundos. Depois olhe o post com a sua conta: o 👁
+   tem que mostrar 1. Se a mesma pessoa abrir de novo, continua
+   1. Confira o total no seu perfil e em Minha conta.

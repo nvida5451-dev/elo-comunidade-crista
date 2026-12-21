@@ -497,10 +497,72 @@
     return null;
   }
 
+  // ---------- visualizações (views) ----------
+  // Conta quando o post fica visível na tela (pelo menos metade dele
+  // por ~0,6s) — pré-carga que ninguém viu não conta. Manda em lote
+  // para não travar a rolagem. Pessoa única e autor não contam: o
+  // servidor garante; aqui só evitamos repetir o mesmo post na sessão.
+  var viewQueue = [];
+  var viewTimer = null;
+  var viewSeen = {};
+  function flushViews() {
+    viewTimer = null;
+    if (!viewQueue.length) return;
+    var items = viewQueue.splice(0, viewQueue.length);
+    fetch("/api/items/views", {
+      method: "POST", credentials: "same-origin", keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: items })
+    }).catch(function () {});
+  }
+  function queueView(kind, id) {
+    var key = kind + ":" + id;
+    if (viewSeen[key]) return;
+    viewSeen[key] = true;
+    viewQueue.push({ kind: kind, id: id });
+    if (!viewTimer) viewTimer = setTimeout(flushViews, 800);
+  }
+  var viewObserver = ("IntersectionObserver" in window)
+    ? new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          var el = entry.target;
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+            if (!el._viewTimer) {
+              el._viewTimer = setTimeout(function () {
+                el._viewTimer = null;
+                queueView(el._viewKind, el._viewId);
+                viewObserver.unobserve(el);
+              }, 600);
+            }
+          } else if (el._viewTimer) {
+            clearTimeout(el._viewTimer);
+            el._viewTimer = null;
+          }
+        });
+      }, { threshold: [0.5] })
+    : null;
+  function observeView(card, kind, item, isAuthor) {
+    if (!card || !item || isAuthor) return;
+    if (viewSeen[kind + ":" + item.id]) return;
+    if (!viewObserver) { queueView(kind, item.id); return; }
+    card._viewKind = kind;
+    card._viewId = item.id;
+    viewObserver.observe(card);
+  }
+  // Olhinho com o número: a API só manda "views" para o autor e o
+  // admin, então os outros usuários nunca veem a contagem.
+  function viewsBadge(item) {
+    if (!item || item.views === undefined || item.views === null) return null;
+    return h("span", { class: "views-badge",
+      title: "Visualizações (pessoas únicas) — só você e a moderação veem" },
+      "👁 " + item.views);
+  }
+
   function postCard(p) {
     var card = h("article", { class: "card post" });
 
     var sub = h("span", { class: "post-sub" }, "@" + p.author_username + " · " + timeAgo(p.created_at),
+      viewsBadge(p),
       p.group_id ? h("a", { class: "tag", href: "#/grupo/" + p.group_id }, p.group_name) : null);
     var extraItems = [];
     if (p.is_author && p.category === "oracao") {
@@ -555,6 +617,7 @@
     var actions = h("div", { class: "post-actions" }, amenBtn, commentBtn);
     saveShareButtons("post", p).forEach(function (b) { actions.append(b); });
     card.append(actions);
+    observeView(card, "post", p, p.is_author);
     return card;
   }
 
@@ -667,7 +730,8 @@
           h("a", { class: "who", href: "#/u/" + p.author_username },
             p.author_name + (p.author_is_verified ? " ✔️" : "")),
           h("span", { class: "muted", style: "display:block;font-size:12.5px" },
-            "@" + p.author_username + " · " + timeAgo(p.created_at))),
+            "@" + p.author_username + " · " + timeAgo(p.created_at),
+            viewsBadge(p) ? " · " : null, viewsBadge(p))),
         postMenu("photo", p, card, { isAuthor: p.mine, canDelete: me.is_admin })),
       statusBanner(p),
       h("img", { class: "photo-img", src: "/api/photos/" + p.id + "/image",
@@ -675,6 +739,7 @@
       p.caption ? h("p", { class: "photo-caption" },
         h("b", {}, "@" + p.author_username + " "), p.caption) : null,
       actions, commentsWrap);
+    observeView(card, "photo", p, p.mine);
     return card;
   }
 
@@ -718,12 +783,14 @@
           h("a", { class: "who", href: "#/u/" + r.author_username },
             r.author_name + (r.author_is_verified ? " ✔️" : "")),
           h("span", { class: "muted", style: "display:block;font-size:12.5px" },
-            "@" + r.author_username + " · 🎬 Reel · " + timeAgo(r.created_at))),
+            "@" + r.author_username + " · 🎬 Reel · " + timeAgo(r.created_at),
+            viewsBadge(r) ? " · " : null, viewsBadge(r))),
         postMenu("reel", r, card, { isAuthor: r.mine, canDelete: me.is_admin })),
       statusBanner(r), video,
       r.caption ? h("p", { class: "photo-caption" },
         h("b", {}, "@" + r.author_username + " "), r.caption) : null,
       actions, commentsWrap);
+    observeView(card, "reel", r, r.mine);
     return card;
   }
 
@@ -1692,7 +1759,8 @@
         h("div", { class: "reel-overlay" },
           h("div", { class: "reel-author" }, avatar(r.author_name, r.author_username, "avatar-sm", r.author_has_avatar),
             h("a", { href: "#/u/" + r.author_username }, r.author_name + (r.author_is_verified ? " ✔️" : "")),
-            h("span", { class: "reel-cat" }, REEL_CATEGORIES[r.category] || r.category)),
+            h("span", { class: "reel-cat" }, REEL_CATEGORIES[r.category] || r.category),
+            viewsBadge(r) ? h("span", { class: "reel-cat" }, "👁 " + r.views) : null),
           r.caption ? h("p", { class: "reel-caption" }, r.caption) : null,
           h("div", { class: "reel-actions" }, likeBtn,
             h("button", { class: "reel-act", type: "button", onclick: function () {
@@ -1720,6 +1788,7 @@
         if (video.paused) video.play().catch(function () {});
         else video.pause();
       });
+      observeView(card, "reel", r, r.mine);
       return { el: card, video: video };
     }
 
@@ -1760,7 +1829,8 @@
       else if (d.can_post) extra.append(uploadCard(d.trust));
       else extra.append(h("section", { class: "card" },
         h("p", { class: "muted", style: "margin:0" },
-          "Por enquanto, só contas comerciais ou verificadas postam Reels. ",
+          "Por enquanto, só contas comerciais, verificadas ou confiáveis postam Reels. ",
+          "Conta confiável é quem já teve 3 posts aprovados. ",
           "Se você tem um ministério, igreja ou negócio e quer divulgar, fale com a moderação do ELO.")));
       var mineBox = h("div", {});
       extra.append(mineBox);
@@ -1781,7 +1851,8 @@
               r.status === "pending" && r.pending_reason === "reports"
                 ? "⚠️ Em revisão por denúncias"
                 : (REEL_STATUS[r.status] || r.status),
-              r.report_count ? " · " + r.report_count + " denúncia(s)" : ""),
+              r.report_count ? " · " + r.report_count + " denúncia(s)" : "",
+              r.views !== undefined ? " · 👁 " + r.views + " view(s)" : ""),
             r.caption ? h("p", { class: "muted", style: "margin:4px 0 0" }, r.caption) : null,
             r.status === "rejected" && r.rejection_reason
               ? h("p", { class: "error-text", style: "margin:4px 0 0" }, "Motivo: " + r.rejection_reason) : null,
@@ -1794,7 +1865,6 @@
               } }, "🗑️ Excluir"))));
         });
       }).catch(function () {});
-      if (d.is_admin) extra.append(moderationCard());
     }
 
     function uploadCard(trust) {
@@ -1897,7 +1967,9 @@
           (!isPhoto && it.category ? " · " + (REEL_CATEGORIES[it.category] || it.category) : "") +
           " · " + reason +
           (it.author_trusted ? " · ✅ conta confiável" : " · conta ainda não confiável") +
-          (it.author_posting_blocked ? " · 🚫 bloqueada de postar" : "")),
+          (it.author_posting_blocked ? " · 🚫 bloqueada de postar" : "") +
+          " · 👁 " + (it.views || 0) + " view(s) neste post" +
+          " · 👁 " + (it.author_total_views || 0) + " no total da conta"),
         it.caption ? h("p", { class: "muted", style: "margin:4px 0 0" }, it.caption) : null);
       var actions = h("div", { class: "profile-actions" });
       function review(action, label, confirmMsg, reason) {
@@ -1990,12 +2062,13 @@
           com.addEventListener("change", save);
           ver.addEventListener("change", save);
           blk.addEventListener("change", save);
-          results.append(h("div", { class: "card person" },
+          results.append(h("div", { class: "card person moderation-account" },
             avatar(u.name, u.username, null, u.has_avatar),
             h("div", { class: "person-info" }, h("span", {}, u.name),
               h("span", {}, "@" + u.username +
                 (u.reels_trusted ? " · ✅ confiável" : " · " + Math.min(3, u.reels_approval_count || 0) + "/3 aprovados") +
-                (u.posting_blocked ? " · 🚫 bloqueada de postar" : ""))),
+                (u.posting_blocked ? " · 🚫 bloqueada de postar" : "") +
+                " · 👁 " + (u.total_views || 0) + " view(s)")),
             h("label", { class: "flag-check" }, com, " Comercial"),
             h("label", { class: "flag-check" }, ver, " Verificada"),
             h("label", { class: "flag-check" }, blk, " Bloquear de postar")));
@@ -2010,7 +2083,7 @@
       h("h3", { style: "margin:20px 0 8px;font:700 15px Manrope,sans-serif;color:#142a43" },
         "Contas: comercial, verificada e bloqueio de postagem"),
       h("p", { class: "muted", style: "margin:0 0 10px" },
-        "Comercial/verificada pode postar Reels. Bloquear de postar impede foto e vídeo novos, sem apagar o que já existe."),
+        "Comercial, verificada ou confiável pode postar Reels (confiável e admin publicam direto). Bloquear de postar impede foto e vídeo novos, sem apagar o que já existe. O 👁 mostra o total de visualizações dos posts da conta (só você, admin, vê)."),
       search, results);
     loadUsers();
     return box;
@@ -2166,7 +2239,8 @@
                 p.status === "pending" && p.pending_reason === "reports"
                   ? "⚠️ Em revisão por denúncias"
                   : (PHOTO_STATUS[p.status] || p.status),
-                p.report_count ? " · " + p.report_count + " denúncia(s)" : ""),
+                p.report_count ? " · " + p.report_count + " denúncia(s)" : "",
+                p.views !== undefined ? " · 👁 " + p.views + " view(s)" : ""),
               p.caption ? h("p", { class: "muted", style: "margin:4px 0 0" }, p.caption) : null,
               p.status === "rejected" && p.rejection_reason
                 ? h("p", { class: "error-text", style: "margin:4px 0 0" }, "Motivo: " + p.rejection_reason) : null,
@@ -2179,7 +2253,6 @@
                 } }, "🗑️ Excluir"))));
           });
         }).catch(function () {});
-        if (d.is_admin) extra.append(moderationCard());
       });
     }
     return load();
@@ -2284,7 +2357,12 @@
           h("button", { class: "stat", type: "button",
               "aria-label": "Ver quem " + u.name + " segue",
               onclick: function () { showFollowList(u, "following"); } },
-            h("b", {}, u.following), "seguindo")),
+            h("b", {}, u.following), "seguindo"),
+          u.total_views !== undefined
+            ? h("span", { class: "stat views-stat",
+                title: "Visualizações dos posts (pessoas únicas) — só você e a moderação veem" },
+                h("b", {}, "👁 " + u.total_views), "visualizações")
+            : null),
         actions));
       if (u.is_blocked) {
         view.append(h("p", { class: "empty" }, "Você bloqueou esta pessoa. Desbloqueie para ver o perfil novamente."));
@@ -2296,8 +2374,9 @@
     });
   }
 
-  // Tela própria de moderação (só admin): mesma fila única foto+vídeo
-  // das abas Reels/Fotos, sem duplicar as ações.
+  // Tela própria de moderação (só admin): a fila única mora SÓ aqui
+  // (botão Moderação em Minha conta). Fotos e Reels são só para ver
+  // e postar, sem painel de moderação dentro das abas.
   function renderModeration() {
     view.append(h("h1", { class: "view-title" }, "🛡️ Moderação"));
     if (!me.is_admin) {
@@ -2306,8 +2385,9 @@
       return Promise.resolve();
     }
     view.append(h("p", { class: "muted", style: "margin:0 0 12px" },
-      "Foto e vídeo aguardando aprovação ficam aqui, na mesma fila. ",
-      "Aprove para devolver ao feed, exclua definitivamente ou bloqueie a conta de postar."));
+      "Texto, foto e vídeo aguardando aprovação ficam aqui, na mesma fila. ",
+      "Aprove para devolver ao feed, exclua definitivamente ou bloqueie a conta de postar. ",
+      "O 👁 mostra as visualizações de cada post e o total da conta (só você vê)."));
     view.append(moderationCard());
     return Promise.resolve();
   }
@@ -2580,7 +2660,14 @@
       });
     }).catch(function () {});
 
-    view.append(h("h1", { class: "view-title" }, "Minha conta"), moderationEntry, coverCard, photoCard, form, socialCard, passwordCard,
+    var viewsCard = h("section", { class: "card" },
+      h("h2", { style: "margin:0 0 4px;font:700 17px Manrope,sans-serif;color:#142a43" },
+        "👁 Visualizações dos meus posts"),
+      h("p", { class: "muted", style: "margin:0;font-size:14px;line-height:1.55" },
+        "Suas publicações já foram vistas por ", h("b", {}, String(me.total_views || 0)),
+        " pessoa(s) no total (cada pessoa conta uma vez por post; a sua própria view não conta). ",
+        "Só você e a moderação veem esse número — ele aparece com um olhinho em cada post seu."));
+    view.append(h("h1", { class: "view-title" }, "Minha conta"), moderationEntry, viewsCard, coverCard, photoCard, form, socialCard, passwordCard,
       h("section", { class: "card danger-zone" }, h("h2", {}, "Excluir conta"),
         h("p", {}, "Você pode apagar sua conta e todos os seus dados a qualquer momento."), delBtn),
       h("p", { class: "muted", style: "font-size:13px;text-align:center" },
@@ -2929,7 +3016,6 @@
 
   api("/auth/me").then(function (d) {
     me = d.user;
-    if (me.is_admin) document.getElementById("admin-link").hidden = false;
     refreshBadges();
     setInterval(refreshBadges, 30000);
     startSignalPolling();

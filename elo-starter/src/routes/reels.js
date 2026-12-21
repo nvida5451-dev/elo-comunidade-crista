@@ -5,9 +5,11 @@ const { requireAuth, attachUser, requireAdmin } = require("../middleware/auth");
 const { wrap, parseId } = require("../lib/http");
 const moderation = require("../lib/moderation");
 const { notify } = require("../lib/notify");
+const views = require("../lib/views");
 
 // Reels do ELO: vídeos curtos (até 60s) em tela cheia.
-// - Só conta comercial ou verificada posta; usuário comum assiste.
+// - Conta comercial, verificada, administradora ou confiável posta
+//   (admin/confiável publica direto); usuário comum assiste.
 // - Confiança ÚNICA por conta (foto + vídeo somados): os 3 primeiros
 //   posts ficam "pending"; depois de 3 aprovados, publica direto.
 // - Denúncia: conta não confiável sai do feed com 1 denúncia; conta
@@ -34,7 +36,7 @@ const reportLimiter = rateLimit({
   message: { error: "Muitas denúncias seguidas. Aguarde alguns minutos." }
 });
 
-function publicReel(row) {
+function publicReel(row, viewer) {
   return {
     id: row.id, author_id: row.author_id, category: row.category, caption: row.caption,
     status: row.status, duration_seconds: row.duration_seconds,
@@ -51,7 +53,9 @@ function publicReel(row) {
     pending_reason: row.pending_reason || null,
     author_trusted: !!row.author_trusted,
     author_approvals: Number(row.author_approvals || 0),
-    author_posting_blocked: !!row.author_posting_blocked
+    author_posting_blocked: !!row.author_posting_blocked,
+    ...(views.canSeeViews(viewer, row.author_id)
+      ? { views: Number(row.views || 0) } : {})
   };
 }
 
@@ -62,6 +66,7 @@ const REEL_SELECT = `
          EXISTS (SELECT 1 FROM saved_items s WHERE s.user_id = $1 AND s.kind = 'reel' AND s.target_id = r.id) AS saved,
          EXISTS (SELECT 1 FROM shares s WHERE s.user_id = $1 AND s.kind = 'reel' AND s.target_id = r.id) AS shared,
          (SELECT COUNT(*) FROM shares s WHERE s.kind = 'reel' AND s.target_id = r.id) AS share_count,
+         ${views.viewCountSelect("reel", "r.id")},
          (u.reels_trusted OR u.is_admin) AS author_trusted,
          u.reels_approval_count AS author_approvals,
          u.posting_blocked AS author_posting_blocked,
@@ -94,8 +99,9 @@ router.get("/reels", wrap(async (req, res) => {
   const me = await pool.query(
     "SELECT is_commercial, is_verified, is_admin, reels_trusted, reels_approval_count, posting_blocked FROM users WHERE id = $1", [req.user.id]);
   res.json({
-    reels: result.rows.map(publicReel),
-    can_post: !!(me.rows[0] && (me.rows[0].is_commercial || me.rows[0].is_verified) && !me.rows[0].posting_blocked),
+    reels: result.rows.map((r) => publicReel(r, req.user)),
+    can_post: !!(me.rows[0] && (me.rows[0].is_commercial || me.rows[0].is_verified ||
+      moderation.isTrusted(me.rows[0])) && !me.rows[0].posting_blocked),
     posting_blocked: !!(me.rows[0] && me.rows[0].posting_blocked),
     is_admin: !!(me.rows[0] && me.rows[0].is_admin),
     trust: me.rows[0] ? trustInfo(me.rows[0]) : null
@@ -109,7 +115,7 @@ router.get("/reels/mine", wrap(async (req, res) => {
   const me = await pool.query(
     "SELECT is_admin, reels_trusted, reels_approval_count, posting_blocked FROM users WHERE id = $1", [req.user.id]);
   res.json({
-    reels: result.rows.map(publicReel),
+    reels: result.rows.map((r) => publicReel(r, req.user)),
     posting_blocked: !!(me.rows[0] && me.rows[0].posting_blocked),
     trust: me.rows[0] ? trustInfo(me.rows[0]) : null
   });
@@ -124,9 +130,9 @@ router.post("/reels", uploadLimiter,
               (suspended_until IS NOT NULL AND suspended_until > NOW()) AS suspended
        FROM users WHERE id = $1`, [req.user.id]);
     const user = me.rows[0];
-    if (!user || (!user.is_commercial && !user.is_verified)) {
+    if (!user || (!user.is_commercial && !user.is_verified && !moderation.isTrusted(user))) {
       return res.status(403).json({
-        error: "Por enquanto, só contas comerciais ou verificadas podem postar Reels."
+        error: "Por enquanto, só contas comerciais, verificadas ou confiáveis podem postar Reels."
       });
     }
     if (user.suspended) return res.status(403).json({ error: "Sua conta está suspensa no momento." });
@@ -265,6 +271,7 @@ router.delete("/reels/:id", wrap(async (req, res) => {
     await client.query("BEGIN");
     await client.query("DELETE FROM saved_items WHERE kind = 'reel' AND target_id = $1", [id]);
     await client.query("DELETE FROM shares WHERE kind = 'reel' AND target_id = $1", [id]);
+    await views.deleteViews(client, "reel", id);
     const deleted = await client.query(
       `DELETE FROM reels WHERE id = $1 AND (author_id = $2 OR $3::boolean)
        RETURNING id`, [id, req.user.id, !!req.user.is_admin]);
@@ -387,7 +394,7 @@ router.post("/reels/:id/report", reportLimiter, wrap(async (req, res) => {
 router.get("/admin/reels/queue", wrap(async (req, res) => {
   const result = await pool.query(
     `${REEL_SELECT} WHERE r.status = 'pending' ORDER BY r.id ASC LIMIT 50`, [req.user.id]);
-  res.json({ reels: result.rows.map(publicReel) });
+  res.json({ reels: result.rows.map((r) => publicReel(r, req.user)) });
 }));
 
 router.post("/admin/reels/:id/review", wrap(async (req, res) => {
@@ -411,7 +418,10 @@ router.get("/admin/users/search", wrap(async (req, res) => {
      FROM users
      WHERE ($1 = '' OR name ILIKE '%' || $1 || '%' OR username ILIKE '%' || $1 || '%')
      ORDER BY id DESC LIMIT 30`, [q]);
-  res.json({ users: result.rows });
+  const totals = await views.authorTotalViewsMap(result.rows.map((u) => u.id));
+  res.json({ users: result.rows.map((u) => ({
+    ...u, total_views: totals.get(String(u.id)) || 0
+  })) });
 }));
 
 router.post("/admin/users/:id/flags", wrap(async (req, res) => {

@@ -6,6 +6,7 @@ const { requireAuth, attachUser } = require("../middleware/auth");
 const { wrap } = require("../lib/http");
 const { validateProfile, validatePassword, clean } = require("../lib/validation");
 const { notify } = require("../lib/notify");
+const views = require("../lib/views");
 
 const NOT_BLOCKED = `NOT EXISTS (SELECT 1 FROM blocks b
   WHERE (b.blocker_id = $1 AND b.blocked_id = u.id)
@@ -81,6 +82,10 @@ router.get("/users/:username", wrap(async (req, res) => {
   }
   user.can_message = !user.is_me && !user.suspended; // DM liberada entre usuários (bloqueio continua valendo)
   delete user.blocked_me;
+  // Total de visualizações dos posts: só o dono do perfil e o admin.
+  if (user.is_me || req.user.is_admin) {
+    user.total_views = await views.authorTotalViews(user.id);
+  }
   res.json({ user });
 }));
 

@@ -4,6 +4,7 @@ const pool = require("../db/pool");
 const { requireAuth, attachUser } = require("../middleware/auth");
 const { wrap, parseId } = require("../lib/http");
 const { notify } = require("../lib/notify");
+const views = require("../lib/views");
 
 // Feed unificado do ELO (v0.5.0): post de texto, foto e vídeo na mesma
 // linha do tempo, em ordem cronológica, com compartilhamentos (repost),
@@ -59,6 +60,7 @@ async function fetchDetails(user, refs) {
               EXISTS (SELECT 1 FROM saved_items s WHERE s.user_id = $1 AND s.kind = 'post' AND s.target_id = p.id) AS saved,
               EXISTS (SELECT 1 FROM shares s WHERE s.user_id = $1 AND s.kind = 'post' AND s.target_id = p.id) AS shared,
               (SELECT COUNT(*) FROM shares s WHERE s.kind = 'post' AND s.target_id = p.id)::int AS share_count,
+              ${views.viewCountSelect("post", "p.id")},
               (p.author_id = $1 OR $2::boolean) AS can_delete
        FROM posts p JOIN users u ON u.id = p.author_id
        LEFT JOIN groups g ON g.id = p.group_id
@@ -78,7 +80,8 @@ async function fetchDetails(user, refs) {
               (SELECT COUNT(*) FROM photo_comments c WHERE c.photo_id = p.id)::int AS comments,
               EXISTS (SELECT 1 FROM saved_items s WHERE s.user_id = $1 AND s.kind = 'photo' AND s.target_id = p.id) AS saved,
               EXISTS (SELECT 1 FROM shares s WHERE s.user_id = $1 AND s.kind = 'photo' AND s.target_id = p.id) AS shared,
-              (SELECT COUNT(*) FROM shares s WHERE s.kind = 'photo' AND s.target_id = p.id)::int AS share_count
+              (SELECT COUNT(*) FROM shares s WHERE s.kind = 'photo' AND s.target_id = p.id)::int AS share_count,
+              ${views.viewCountSelect("photo", "p.id")}
        FROM photo_posts p JOIN users u ON u.id = p.author_id
        WHERE p.id = ANY($2::bigint[])`,
       [user.id, byKind.photo]);
@@ -97,7 +100,8 @@ async function fetchDetails(user, refs) {
               (SELECT COUNT(*) FROM reel_comments c WHERE c.reel_id = r.id)::int AS comments,
               EXISTS (SELECT 1 FROM saved_items s WHERE s.user_id = $1 AND s.kind = 'reel' AND s.target_id = r.id) AS saved,
               EXISTS (SELECT 1 FROM shares s WHERE s.user_id = $1 AND s.kind = 'reel' AND s.target_id = r.id) AS shared,
-              (SELECT COUNT(*) FROM shares s WHERE s.kind = 'reel' AND s.target_id = r.id)::int AS share_count
+              (SELECT COUNT(*) FROM shares s WHERE s.kind = 'reel' AND s.target_id = r.id)::int AS share_count,
+              ${views.viewCountSelect("reel", "r.id")}
        FROM reels r JOIN users u ON u.id = r.author_id
        WHERE r.id = ANY($2::bigint[])`,
       [user.id, byKind.reel]);
@@ -107,6 +111,9 @@ async function fetchDetails(user, refs) {
     .map((ref) => {
       const detail = details.get(key(ref.kind, ref.id));
       if (!detail) return null;
+      // Views: só o autor e o admin veem o número (nem vai na API
+      // para os outros usuários).
+      views.stripViews(user, detail);
       return {
         kind: ref.kind,
         feed_created_at: ref.created_at,
@@ -245,6 +252,22 @@ router.get("/feed", wrap(async (req, res) => {
     has_more: refs.length > PAGE,
     next_cursor: refs.length > PAGE && page.length ? makeCursor(page[page.length - 1]) : null
   });
+}));
+
+// ---------- visualizações (views) ----------
+
+const viewLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, limit: 600, standardHeaders: "draft-7", legacyHeaders: false,
+  keyGenerator: (req) => `u${req.user.id}`,
+  message: { error: "Muitas ações seguidas. Aguarde um pouco." }
+});
+
+// O app manda em lote os posts que apareceram na tela (visíveis por
+// um instante). Conta pessoa única; a view do próprio autor não
+// conta; post não aprovado/bloqueado é ignorado em silêncio.
+router.post("/items/views", viewLimiter, wrap(async (req, res) => {
+  const recorded = await views.recordViews(req.user, req.body && req.body.items);
+  res.json({ ok: true, recorded });
 }));
 
 // ---------- salvar / compartilhar ----------

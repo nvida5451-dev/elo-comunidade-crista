@@ -5,6 +5,7 @@ const { requireAuth, attachUser, requireAdmin } = require("../middleware/auth");
 const { wrap, parseId } = require("../lib/http");
 const moderation = require("../lib/moderation");
 const { notify } = require("../lib/notify");
+const views = require("../lib/views");
 
 // Posts de foto (estilo Instagram) + fila única de moderação foto+vídeo.
 // Qualquer usuário logado posta foto; a confiança é a mesma dos Reels
@@ -34,7 +35,7 @@ const commentLimiter = rateLimit({
   message: { error: "Muitos comentários seguidos. Aguarde alguns minutos." }
 });
 
-function publicPhoto(row) {
+function publicPhoto(row, viewer) {
   return {
     id: row.id, author_id: row.author_id, caption: row.caption, status: row.status,
     created_at: row.created_at, author_name: row.author_name,
@@ -51,7 +52,11 @@ function publicPhoto(row) {
     pending_reason: row.pending_reason || null,
     author_trusted: !!row.author_trusted,
     author_approvals: Number(row.author_approvals || 0),
-    author_posting_blocked: !!row.author_posting_blocked
+    author_posting_blocked: !!row.author_posting_blocked,
+    // Views: só autor/admin recebem o número; para os outros o
+    // campo nem existe na resposta.
+    ...(views.canSeeViews(viewer, row.author_id)
+      ? { views: Number(row.views || 0) } : {})
   };
 }
 
@@ -61,6 +66,7 @@ const PHOTO_SELECT = `
          EXISTS (SELECT 1 FROM saved_items s WHERE s.user_id = $1 AND s.kind = 'photo' AND s.target_id = p.id) AS saved,
          EXISTS (SELECT 1 FROM shares s WHERE s.user_id = $1 AND s.kind = 'photo' AND s.target_id = p.id) AS shared,
          (SELECT COUNT(*) FROM shares s WHERE s.kind = 'photo' AND s.target_id = p.id) AS share_count,
+         ${views.viewCountSelect("photo", "p.id")},
          (u.reels_trusted OR u.is_admin) AS author_trusted,
          u.reels_approval_count AS author_approvals,
          u.posting_blocked AS author_posting_blocked,
@@ -96,7 +102,7 @@ router.get("/photos", wrap(async (req, res) => {
      ORDER BY p.id DESC LIMIT 50`, [req.user.id]);
   const me = await meInfo(req.user.id);
   res.json({
-    photos: result.rows.map(publicPhoto),
+    photos: result.rows.map((r) => publicPhoto(r, { id: req.user.id, is_admin: !!(me && me.is_admin) })),
     is_admin: !!(me && me.is_admin),
     posting_blocked: !!(me && me.posting_blocked),
     trust: me ? moderation.trustInfo(me) : null
@@ -108,7 +114,7 @@ router.get("/photos/mine", wrap(async (req, res) => {
     `${PHOTO_SELECT} WHERE p.author_id = $1 ORDER BY p.id DESC LIMIT 50`, [req.user.id]);
   const me = await meInfo(req.user.id);
   res.json({
-    photos: result.rows.map(publicPhoto),
+    photos: result.rows.map((r) => publicPhoto(r, req.user)),
     posting_blocked: !!(me && me.posting_blocked),
     trust: me ? moderation.trustInfo(me) : null
   });
@@ -327,6 +333,7 @@ router.delete("/photos/:id", wrap(async (req, res) => {
     await client.query("BEGIN");
     await client.query("DELETE FROM saved_items WHERE kind = 'photo' AND target_id = $1", [id]);
     await client.query("DELETE FROM shares WHERE kind = 'photo' AND target_id = $1", [id]);
+    await views.deleteViews(client, "photo", id);
     const deleted = await client.query(
       `DELETE FROM photo_posts WHERE id = $1 AND (author_id = $2 OR $3::boolean)
        RETURNING id`, [id, req.user.id, !!req.user.is_admin]);
@@ -385,6 +392,7 @@ router.get("/admin/moderation/queue", wrap(async (req, res) => {
             u.name AS author_name, u.username AS author_username,
             (u.avatar_data IS NOT NULL) AS author_has_avatar,
             u.is_verified AS author_is_verified, u.is_commercial AS author_is_commercial,
+            ${views.viewCountSelect("reel", "r.id")},
             0 AS likes, FALSE AS liked, FALSE AS mine, r.author_id
      FROM reels r JOIN users u ON u.id = r.author_id
      WHERE r.status = 'pending' ORDER BY r.id ASC LIMIT 50`);
@@ -396,9 +404,12 @@ router.get("/admin/moderation/queue", wrap(async (req, res) => {
             u.posting_blocked AS author_posting_blocked,
             u.name AS author_name, u.username AS author_username,
             (u.avatar_data IS NOT NULL) AS author_has_avatar,
-            u.is_verified AS author_is_verified, u.is_commercial AS author_is_commercial
+            u.is_verified AS author_is_verified, u.is_commercial AS author_is_commercial,
+            ${views.viewCountSelect("post", "p.id")}
      FROM posts p JOIN users u ON u.id = p.author_id
      WHERE p.status = 'pending' ORDER BY p.id ASC LIMIT 50`);
+  const totals = await views.authorTotalViewsMap(
+    [...texts.rows, ...photos.rows, ...reels.rows].map((r) => r.author_id));
   const items = [
     ...texts.rows.map((r) => ({
       type: "post", id: r.id, author_id: r.author_id, body: r.body,
@@ -412,9 +423,12 @@ router.get("/admin/moderation/queue", wrap(async (req, res) => {
       author_is_commercial: !!r.author_is_commercial,
       author_trusted: !!r.author_trusted,
       author_approvals: Number(r.author_approvals || 0),
-      author_posting_blocked: !!r.author_posting_blocked
+      author_posting_blocked: !!r.author_posting_blocked,
+      views: Number(r.views || 0),
+      author_total_views: totals.get(String(r.author_id)) || 0
     })),
-    ...photos.rows.map((r) => ({ type: "photo", ...publicPhoto(r) })),
+    ...photos.rows.map((r) => ({ type: "photo", ...publicPhoto(r, req.user),
+      author_total_views: totals.get(String(r.author_id)) || 0 })),
     ...reels.rows.map((r) => ({
       type: "reel", id: r.id, author_id: r.author_id, category: r.category, caption: r.caption,
       status: r.status, created_at: r.created_at,
@@ -426,7 +440,9 @@ router.get("/admin/moderation/queue", wrap(async (req, res) => {
       author_is_commercial: !!r.author_is_commercial,
       author_trusted: !!r.author_trusted,
       author_approvals: Number(r.author_approvals || 0),
-      author_posting_blocked: !!r.author_posting_blocked
+      author_posting_blocked: !!r.author_posting_blocked,
+      views: Number(r.views || 0),
+      author_total_views: totals.get(String(r.author_id)) || 0
     }))
   ].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
   res.json({ items });

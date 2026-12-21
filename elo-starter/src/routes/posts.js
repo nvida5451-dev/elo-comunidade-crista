@@ -6,6 +6,7 @@ const { wrap, parseId } = require("../lib/http");
 const { clean } = require("../lib/validation");
 const { notify } = require("../lib/notify");
 const moderation = require("../lib/moderation");
+const views = require("../lib/views");
 
 const CATEGORIES = ["reflexao", "pergunta", "testemunho", "oracao", "ajuda"];
 
@@ -47,6 +48,7 @@ const POST_COLUMNS = `
   EXISTS (SELECT 1 FROM saved_items s WHERE s.user_id = $1 AND s.kind = 'post' AND s.target_id = p.id) AS saved,
   EXISTS (SELECT 1 FROM shares s WHERE s.user_id = $1 AND s.kind = 'post' AND s.target_id = p.id) AS shared,
   (SELECT COUNT(*) FROM shares s WHERE s.kind = 'post' AND s.target_id = p.id)::int AS share_count,
+  ${views.viewCountSelect("post", "p.id")},
   (p.author_id = $1 OR $2::boolean OR EXISTS (
      SELECT 1 FROM group_members gm
      WHERE gm.group_id = p.group_id AND gm.user_id = $1 AND gm.role IN ('owner', 'moderator')
@@ -70,7 +72,7 @@ async function fetchPost(user, postId) {
     `SELECT ${POST_COLUMNS} ${POST_FROM} WHERE ${VISIBLE} AND p.id = $3`,
     [user.id, user.is_admin, postId]
   );
-  return result.rows[0] || null;
+  return views.stripViews(user, result.rows[0] || null);
 }
 
 const PAGE_SIZE = 20;
@@ -119,7 +121,7 @@ router.get("/posts", wrap(async (req, res) => {
      ORDER BY p.id DESC LIMIT ${PAGE_SIZE + 1}`,
     params
   );
-  res.json({ posts: result.rows.slice(0, PAGE_SIZE), has_more: result.rows.length > PAGE_SIZE });
+  res.json({ posts: result.rows.slice(0, PAGE_SIZE).map((r) => views.stripViews(req.user, r)), has_more: result.rows.length > PAGE_SIZE });
 }));
 
 router.get("/posts/:id", wrap(async (req, res) => {
@@ -222,6 +224,7 @@ router.delete("/posts/:id", wrap(async (req, res) => {
     await client.query("BEGIN");
     await client.query("DELETE FROM saved_items WHERE kind = 'post' AND target_id = $1", [id]);
     await client.query("DELETE FROM shares WHERE kind = 'post' AND target_id = $1", [id]);
+    await views.deleteViews(client, "post", id);
     await client.query("DELETE FROM posts WHERE id = $1", [id]);
     await client.query("COMMIT");
   } catch (error) {

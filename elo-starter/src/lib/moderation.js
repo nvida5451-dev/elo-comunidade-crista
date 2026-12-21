@@ -141,6 +141,7 @@ async function reviewPost(kind, id, action, adminId, reason) {
       // reprovar denunciado para fins de confiança.
       await client.query("DELETE FROM saved_items WHERE kind = $1 AND target_id = $2", [kind, id]);
       await client.query("DELETE FROM shares WHERE kind = $1 AND target_id = $2", [kind, id]);
+      await client.query("DELETE FROM post_views WHERE kind = $1 AND target_id = $2", [kind, id]);
       await client.query(`DELETE FROM ${cfg.table} WHERE id = $1`, [id]);
       result = { id, status: "deleted" };
     } else {

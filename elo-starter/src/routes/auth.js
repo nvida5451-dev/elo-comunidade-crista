@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const { validateRegistration, validatePassword } = require("../lib/validation");
 const { requireAuth } = require("../middleware/auth");
 const { sendMail } = require("../lib/mailer");
+const views = require("../lib/views");
 
 const router = express.Router();
 const BCRYPT_COST = 12;
@@ -196,7 +197,10 @@ router.get("/me", requireAuth, async (req, res, next) => {
     if (!result.rows[0]) {
       return req.session.destroy(() => res.status(401).json({ error: "Sessão inválida." }));
     }
-    return res.json({ user: publicUser(result.rows[0]) });
+    const user = publicUser(result.rows[0]);
+    // Total de visualizações dos próprios posts (só o dono vê).
+    user.total_views = await views.authorTotalViews(result.rows[0].id);
+    return res.json({ user });
   } catch (error) {
     return next(error);
   }

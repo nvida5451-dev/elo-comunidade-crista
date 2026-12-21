@@ -3,3 +3,6 @@
 @media(max-width:760px){.topbar{height:66px;padding:0 18px}.topnav{display:none}.hero{grid-template-columns:1fr;padding:55px 20px 55px;gap:25px}.hero h1{font-size:42px}.hero-copy>p{font-size:15px}.hero-art{min-height:340px}.purpose{grid-template-columns:1fr;gap:12px}.section{padding:55px 20px}.section h2{font-size:31px}.feature-grid{grid-template-columns:repeat(2,1fr)}.closing{margin:15px 15px 50px;padding:55px 20px}.closing h2{font-size:33px}footer{padding:22px 18px;gap:12px;flex-wrap:wrap}footer>span:nth-child(2){display:none}}
 @media(max-width:390px){.hero h1{font-size:36px}.hero-actions{gap:14px;flex-wrap:wrap}.feature-grid{grid-template-columns:1fr}}
 .topactions{display:flex;align-items:center;gap:18px}.top-login{font-size:14px;font-weight:700;color:var(--navy)}.top-login:hover{text-decoration:underline;text-underline-offset:4px}.closing-cta{margin:26px 0 0}.button-gold{background:var(--gold);color:var(--navy);box-shadow:none}.button-gold:hover{background:#e3c681}
+
+/* v0.5.2: nada passa da largura da tela no celular. */
+html,body{overflow-x:clip;max-width:100%}img,video,canvas,svg{max-width:100%}.topbar,.hero,.section,footer{min-width:0}.topactions{gap:12px;flex-wrap:wrap;justify-content:flex-end}.legal,.auth-card{min-width:0;overflow-wrap:anywhere}
